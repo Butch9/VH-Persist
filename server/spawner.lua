@@ -1,22 +1,25 @@
 --[[
-    Spawner : création/suppression des entités persistées (exclusivement serveur).
+    Spawner : création / suppression des entités persistées (exclusivement serveur).
 
     Spawn :
       1. CreateVehicleServerSetter + orphan mode KeepEntity + bucket + plaque
       2. gel temporaire (évite la chute si la collision n'est pas chargée)
       3. attente d'un propriétaire réseau, envoi CIBLÉ des props à ce seul client
       4. le client applique puis acquitte (jeton) → dégel, état 'live'
+    Despawn : sauvegarde (snapshot si utile) puis suppression de l'entité.
+    Adoption : au redémarrage de la ressource, les entités déjà en jeu sont reprises.
 ]]
 local config = require 'config'
 local U = require 'shared.utils'
 local Store = require 'server.store'
 local Bridge = require 'bridge.server'
 local Saver = require 'server.saver'
+local Snapshots = require 'server.snapshots'
 
 local F = Store.F
 local cfg = config.Streaming
 
-local Spawner = { inflight = 0, stats = { spawned = 0, failed = 0, despawned = 0 } }
+local Spawner = { stats = { spawned = 0, failed = 0, despawned = 0 } }
 
 -- Valeurs de SetEntityOrphanMode : 0 = DeleteWhenNotRelevant, 1 = DeleteOnOwnerDisconnect, 2 = KeepEntity
 local ORPHAN_KEEP = 2
@@ -28,7 +31,6 @@ local function getOwner(entity)
     if owner and owner > 0 then return owner end
     return nil
 end
-Spawner.getOwner = getOwner
 
 local function waitOwner(entity, timeout)
     local deadline = GetGameTimer() + timeout
@@ -41,13 +43,9 @@ local function waitOwner(entity, timeout)
     return nil
 end
 
-local function decodeFuel(heavy)
-    if not heavy.props then return nil end
-    local ok, data = pcall(json.decode, heavy.props)
-    if ok and type(data) == 'table' and type(data.p) == 'table' then
-        return tonumber(data.p.fuelLevel)
-    end
-    return nil
+--- Niveau de carburant stocké (le JSON canonique a un format fixe : lecture directe).
+local function storedFuel(heavy)
+    return heavy.props and tonumber(heavy.props:match('"fuelLevel":(%-?[%d%.]+)')) or nil
 end
 
 --- Applique la protection d'orphan mode (l'entité n'est pas supprimée par le moteur).
@@ -152,7 +150,7 @@ function Spawner.spawn(rec)
     Spawner.protect(entity)
     if rec.bucket ~= 0 then SetEntityRoutingBucket(entity, rec.bucket) end
     SetVehicleNumberPlateText(entity, rec.plate)
-    SetVehicleDoorsLocked(entity, U.hasFlag(rec.flags, F.LOCKED) and 2 or 1)
+    SetVehicleDoorsLocked(entity, U.lockStatus(U.hasFlag(rec.flags, F.LOCKED)))
     FreezeEntityPosition(entity, true) -- dégelé à l'acquittement (sauf flag FROZEN)
 
     local state = Entity(entity).state
@@ -163,7 +161,7 @@ function Spawner.spawn(rec)
     Store.setState(rec, 'applying')
     rec.applied = false
 
-    Bridge.fuel.onSpawn(entity, decodeFuel(heavy))
+    Bridge.fuel.onSpawn(entity, storedFuel(heavy))
     Bridge.keys.onSpawn(entity, rec)
 
     CreateThread(function() applyLoop(rec, entity, heavy) end)
@@ -176,10 +174,10 @@ function Spawner.despawn(rec)
     if not entity then return end
     Store.setState(rec, 'despawning')
     if DoesEntityExist(entity) then
-        Saver.captureLive(rec, Saver.wantsSnapshot(rec) or rec.propsHash == 0)
+        Snapshots.captureLive(rec, Snapshots.wantsSnapshot(rec) or rec.propsHash == 0)
         -- snapshot modifié en file (traitement cadencé) : on garde l'entité jusqu'à son traitement
         local deadline = GetGameTimer() + 20000
-        while Saver.isQueued(rec) and GetGameTimer() < deadline and not rec.removed do Wait(250) end
+        while Snapshots.isQueued(rec) and GetGameTimer() < deadline and not rec.removed do Wait(250) end
         if rec.removed then return end
         if rec.propsHash == 0 and rec.entity == entity and DoesEntityExist(entity) then
             -- props jamais reçues (ex. persistance toute récente) : on garde l'entité

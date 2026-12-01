@@ -8,7 +8,6 @@ local Bridge = require 'bridge.client'
 local Deform = require 'client.deformation'
 
 local cfg = config.Streaming
-local ENGINE = 8 -- Store.F.ENGINE (voir server/store.lua)
 
 local Apply = {
     -- entité -> GetGameTimer() jusqu'auquel ses événements de dégâts sont ignorés
@@ -112,7 +111,7 @@ RegisterNetEvent('qbx_persistence:client:apply', function(netId, token, propsJso
         end
     end
 
-    if config.Save.restoreEngineState and type(flags) == 'number' and (flags & ENGINE) ~= 0 then
+    if config.Save.restoreEngineState and type(flags) == 'number' and U.hasFlag(flags, U.FLAGS.ENGINE) then
         SetVehicleEngineOn(vehicle, true, true, false)
     end
 

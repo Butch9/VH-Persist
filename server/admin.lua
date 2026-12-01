@@ -11,8 +11,10 @@ local Store = require 'server.store'
 local Bridge = require 'bridge.server'
 local Security = require 'server.security'
 local Saver = require 'server.saver'
+local Snapshots = require 'server.snapshots'
 local Spawner = require 'server.spawner'
 local Streamer = require 'server.streamer'
+local AntiDupe = require 'server.antidupe'
 local Persist = require 'server.persist'
 local Policies = require 'server.policies'
 local Player = require 'server.player'
@@ -127,7 +129,7 @@ function actions.lock(src, rec)
     local locked = not U.hasFlag(rec.flags, F.LOCKED)
     rec.flags = U.setFlag(rec.flags, F.LOCKED, locked)
     Saver.markDirty(rec, D.META)
-    if rec.entity and DoesEntityExist(rec.entity) then SetVehicleDoorsLocked(rec.entity, locked and 2 or 1) end
+    if rec.entity and DoesEntityExist(rec.entity) then SetVehicleDoorsLocked(rec.entity, U.lockStatus(locked)) end
     return true
 end
 
@@ -195,7 +197,7 @@ staffCallback('qbx_persistence:server:admin:spawn', function(src, opts)
 
     SetEntityRoutingBucket(entity, GetPlayerRoutingBucket(src))
     SetVehicleNumberPlateText(entity, plate)
-    if opts.locked then SetVehicleDoorsLocked(entity, 2) end
+    if opts.locked then SetVehicleDoorsLocked(entity, U.LOCK_LOCKED) end
     if opts.frozen then FreezeEntityPosition(entity, true) end
     if opts.invincible then Entity(entity).state:set('qbxp:inv', true, true) end
 
@@ -252,7 +254,11 @@ local function debugPayload(src)
                     for id in pairs(chunk.ids) do
                         local rec = Store.records[id]
                         if rec and U.dist2(c.x, c.y, rec.x, rec.y) <= r2 and #list < 300 then
-                            list[#list + 1] = { rec.id, U.round(rec.x, 1), U.round(rec.y, 1), U.round(rec.z, 1), rec.spawnState, rec.plate, rec.flags, rec.dirty }
+                            -- format compact (tableau) : id, x, y, z, état, plaque, flags, dirty
+                            list[#list + 1] = {
+                                rec.id, U.round(rec.x, 1), U.round(rec.y, 1), U.round(rec.z, 1),
+                                rec.spawnState, rec.plate, rec.flags, rec.dirty,
+                            }
                         end
                     end
                 end
@@ -282,29 +288,34 @@ end)
 -------------------------------------------------------------------------------
 -- Profiling
 -------------------------------------------------------------------------------
+local function count(set)
+    local n = 0
+    for _ in pairs(set) do n = n + 1 end
+    return n
+end
+
+--- Lignes de statistiques affichées par /pprofile.
 function Admin.profile()
-    local st, sv, sp, sc = Streamer.stats, Saver.stats, Spawner.stats, Security.stats
+    local st, sv, sn, sp, sc = Streamer.stats, Saver.stats, Snapshots.stats, Spawner.stats, Security.stats
     local hs = Store.heavyStats
-    local lines = {
+    local ticks = math.max(st.ticks, 1)
+    return {
         ('records: %d | en jeu: %d | file de spawn: %d (pic %d) | spawns en cours: %d'):format(
             Store.count, Store.liveCount, Streamer.queueSize(), st.queuePeak, Streamer.inflight()),
         ('streamer: dernier tick %.3f ms | max %.3f ms | joueurs évalués %d | ticks %d'):format(
             st.lastTickMs, st.maxTickMs, st.evaluated, st.ticks),
         ('streamer (moyenne par tick): joueurs %.3f ms | spawn %.3f ms | véhicules en jeu %.3f ms | anti-dupe %.3f ms | véhicules en mouvement %d'):format(
-            st.phase.players / math.max(st.ticks, 1), st.phase.eval / math.max(st.ticks, 1),
-            st.phase.live / math.max(st.ticks, 1), st.phase.sweep / math.max(st.ticks, 1), (function()
-                local n = 0 for _ in pairs(Store.hot) do n = n + 1 end return n end)()),
-        ('file de snapshots modifiés: %d | snapshots traités par le chemin rapide: %d | véhicules PNJ ignorés (anti-dupe): %d'):format(
-            Saver.queueSize(), sv.fastPath, st.ambientIgnored or 0),
+            st.phase.players / ticks, st.phase.eval / ticks, st.phase.live / ticks, st.phase.sweep / ticks, count(Store.hot)),
+        ('snapshots: %d reçus | %d sans changement | %d par le chemin rapide | %d en file'):format(
+            sn.snapshots, sn.unchanged, sn.fastPath, Snapshots.queueSize()),
         ('sauvegarde: sales %d | dernier flush %.1f ms (%d véhicules, %d requêtes) | flushs %d | échecs %d'):format(
             Saver.dirtyCount, sv.lastFlushMs, sv.lastFlushRecords, sv.lastFlushQueries, sv.flushes, sv.failures),
-        ('snapshots: %d reçus | %d sans changement'):format(sv.snapshots, sv.unchanged),
         ('cache LRU: %d/%d | hits %d | misses %d'):format(hs.size, config.Cache.heavyMax, hs.hits, hs.misses),
         ('spawner: %d spawnés | %d échecs | %d despawns'):format(sp.spawned, sp.failed, sp.despawned),
+        ('anti-doublon: %d véhicules PNJ ignorés'):format(AntiDupe.stats.ambientIgnored),
         ('sécurité: %d rate-limit | %d rejets | %d alertes | politiques appliquées %d'):format(
             sc.rateLimited, sc.rejected, sc.alerts, Policies.stats.applied),
     }
-    return lines
 end
 
 lib.addCommand(config.Commands.profile, { help = L('cmd_profile_help'), restricted = config.Permissions.group }, function(source)

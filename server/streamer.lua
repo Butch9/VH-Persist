@@ -1,15 +1,17 @@
 --[[
-    Streamer : activation des véhicules persistés par proximité des joueurs.
+    Streamer : fait apparaître / disparaître les véhicules persistés selon la
+    proximité des joueurs.
 
-    Tick (Streaming.tickInterval) :
-      1. positions des joueurs → index joueurs par chunk (par bucket)
-      2. ré-évaluation du SPAWN seulement pour les joueurs qui ont bougé de plus
-         de moveThreshold, changé de chunk/bucket, ou dont un chunk voisin a
-         changé (signature de versions) ; ré-évaluation forcée tous les N ticks
-      3. passe de DESPAWN sur les seules entités en jeu (≤ maxSpawned), avec
-         hystérésis : despawnRadius > spawnRadius
-    File de spawn : tas min trié par distance au joueur, consommée par une
-    boucle séparée avec budget par passage, plafond global et plafond par joueur.
+    Tick (toutes les Streaming.tickInterval ms, découpé en tranches réparties sur
+    l'intervalle pour ne pas créer de pic) :
+      1. joueurs : position, chunk, bucket (index joueurs par chunk)
+      2. spawn : ré-évaluation des seuls joueurs qui ont bougé, changé de
+         chunk/bucket, ou dont un chunk voisin a changé ; candidats mis en file
+      3. véhicules en jeu : lecture de position (en mouvement : chaque tick,
+         garés : par tranches), despawn au-delà de despawnRadius (hystérésis)
+      4. anti-doublon périodique (server/antidupe.lua)
+    File de spawn : tas min trié par distance, consommée par une boucle séparée
+    (budget par passage, plafond global, plafond par joueur et par seconde).
 ]]
 local config = require 'config'
 local U = require 'shared.utils'
@@ -18,7 +20,9 @@ local Bridge = require 'bridge.server'
 local Spawner = require 'server.spawner'
 local Persist = require 'server.persist'
 local Saver = require 'server.saver'
+local Snapshots = require 'server.snapshots'
 local Exclusions = require 'server.exclusions'
+local AntiDupe = require 'server.antidupe'
 
 local cfg = config.Streaming
 local records = Store.records
@@ -36,15 +40,16 @@ if cfg.despawnRadius <= cfg.spawnRadius then
     cfg.despawnRadius = cfg.spawnRadius + 50.0
 end
 
+local floor, HUGE = math.floor, math.huge
+local chunkSize = config.Chunks.size
 local spawnR2 = cfg.spawnRadius * cfg.spawnRadius
 local despawnR2 = cfg.despawnRadius * cfg.despawnRadius
-local recheckR2 = (cfg.spawnRadius * 1.15) ^ 2
+local recheckR2 = (cfg.spawnRadius * 1.15) ^ 2 -- marge avant d'abandonner un spawn en file
 local moveT2 = cfg.moveThreshold * cfg.moveThreshold
 local spawnRing = U.ringFor(cfg.spawnRadius)
-local chunkSize = config.Chunks.size
-local floor = math.floor
-local HUGE = math.huge
 local despawnRing = U.ringFor(cfg.despawnRadius)
+local coldEvery = Store.coldEvery
+local teleportDistance = config.Security.teleportDistance
 
 -- Décalages de clé des chunks voisins, précalculés : clé(cx+dx, cy+dy) = clé(cx, cy) + dx*65536 + dy
 -- (évite des milliers d'appels à U.chunkKey par tick)
@@ -59,26 +64,29 @@ local spawnOffsets = ringOffsets(spawnRing)
 local despawnOffsets = ringOffsets(despawnRing)
 local nSpawnOffsets, nDespawnOffsets = #spawnOffsets, #despawnOffsets
 
--- Étalement : le travail d'un tick est découpé en tranches de sliceBudgetMs, séparées par
--- une attente calculée pour répartir le tick sur ~60 % de l'intervalle. resmon voit
--- ainsi une charge lisse au lieu d'un pic toutes les tickInterval ms.
+-------------------------------------------------------------------------------
+-- Étalement : le travail d'un tick est découpé en tranches de sliceBudgetMs de CPU,
+-- séparées par une attente qui répartit le tick sur ~80 % de l'intervalle. resmon
+-- voit ainsi une charge lisse au lieu d'un pic toutes les tickInterval ms.
+-------------------------------------------------------------------------------
 local slicer = { t = 0, waited = 0, slices = 0, prevSlices = 1, waitMs = 0, deadline = 0 }
-local sliceBudget = cfg.sliceBudgetMs or 0.08
+local sliceBudget = cfg.sliceBudgetMs
 
 local function sliceBegin()
     slicer.prevSlices = math.max(slicer.slices, 1)
     slicer.slices, slicer.waited = 0, 0
-    slicer.waitMs = math.floor(cfg.tickInterval * 0.8 / slicer.prevSlices)
+    slicer.waitMs = floor(cfg.tickInterval * 0.8 / slicer.prevSlices)
     -- échéance : au-delà, les tranches restantes s'enchaînent image par image
-    slicer.deadline = GetGameTimer() + math.floor(cfg.tickInterval * 0.8)
+    slicer.deadline = GetGameTimer() + floor(cfg.tickInterval * 0.8)
     slicer.t = U.nowMs()
 end
 
 local yieldCounter = 0
 
---- heavy = true après une unité de travail lourde (évaluation d'un joueur) : contrôle immédiat
+--- À appeler après chaque unité de travail : cède la main si la tranche est épuisée.
+--- heavy = true après une unité lourde (évaluation d'un joueur) : contrôle immédiat ;
+--- sinon l'horloge n'est consultée qu'une unité sur 8.
 local function maybeYield(heavy)
-    -- l'horloge n'est consultée qu'une unité légère sur 8
     yieldCounter = yieldCounter + 1
     if not heavy and yieldCounter % 8 ~= 0 then return end
     local nowMs = U.nowMs()
@@ -89,7 +97,6 @@ local function maybeYield(heavy)
     slicer.slices = slicer.slices + 1
     slicer.t = after
 end
-Streamer.maybeYield = maybeYield
 
 -------------------------------------------------------------------------------
 -- File de spawn : tas binaire min sur d2 (entrées paresseuses invalidées par seq)
@@ -145,7 +152,7 @@ end
 local players = {}      -- src -> état
 local playerIndex = {}  -- bucket -> chunkKey -> { p, ... } (mis à jour quand un joueur change de chunk)
 
-
+--- Somme des versions des chunks voisins : change dès qu'un véhicule y change d'état.
 local function neighbourSignature(p)
     local b = Store.chunks[p.bucket]
     if not b then return 0 end
@@ -178,7 +185,6 @@ local function nearestPlayerD2(x, y, bucket, ring)
     end
     return best
 end
-Streamer.nearestPlayerD2 = nearestPlayerD2
 
 -- vrai quand un joueur a changé de chunk ou de bucket, est arrivé ou parti :
 -- les chunks « proches » (despawn) doivent alors être recalculés
@@ -249,15 +255,12 @@ local function refreshPlayers(tickNo)
             local c = GetEntityCoords(ped)
             local p = players[src]
             if not p then
-                -- compteur de ré-évaluation forcée décalé par joueur (étalement)
                 p = { src = src, evalX = HUGE, evalY = HUGE, evalSig = -1, evalBucket = -1,
-                    evalTick = tickNo - (src % cfg.forceEvalEvery), bucket = GetPlayerRoutingBucket(src) }
+                    bucket = GetPlayerRoutingBucket(src) }
                 players[src] = p
                 playersLayoutChanged = true
             elseif (src + tickNo) % 4 == 0 then
-                -- le bucket change rarement : relu un tick sur 4
-                local bucket = GetPlayerRoutingBucket(src)
-                if bucket ~= p.bucket then p.bucket = bucket end
+                p.bucket = GetPlayerRoutingBucket(src) -- change rarement : relu un tick sur 4
             end
             if p.x then
                 local mx, my = c.x - p.x, c.y - p.y
@@ -296,7 +299,7 @@ local function evalPlayer(p, now)
     local liveNear = 0
     -- sélection bornée des K plus proches (tableaux parallèles triés par insertion) :
     -- bien moins coûteux qu'un tri complet de tous les candidats
-    local K = (cfg.maxSpawnsPerPlayerPerSecond or 12) * 2
+    local K = cfg.maxSpawnsPerPlayerPerSecond * 2
     local bestD, bestR, nBest, nCand = {}, {}, 0, 0
 
     -- 1) chunks atteignables (rectangle à portée du rayon de spawn) et borne haute
@@ -389,7 +392,7 @@ local function evalPlayer(p, now)
     local room = math.min(capRoom, K)
     -- file déjà bien remplie (au-delà de ~2 s de capacité de spawn) : on n'en rajoute pas,
     -- ce joueur sera ré-évalué au tick suivant (évite des milliers d'entrées périmées)
-    local queueCap = math.max(32, math.floor(2000 / cfg.queueInterval) * cfg.spawnBudget)
+    local queueCap = math.max(32, floor(2000 / cfg.queueInterval) * cfg.spawnBudget)
     -- plus de place (plafond global atteint) : inutile de ré-évaluer à chaque tick ;
     -- un despawn modifie les versions de chunk et déclenchera la ré-évaluation
     local globalRoom = Store.liveCount + inflight < cfg.maxSpawned
@@ -406,105 +409,8 @@ local function evalPlayer(p, now)
 end
 
 -------------------------------------------------------------------------------
--- Anti-doublon avant spawn
+-- Contrôles avant spawn
 -------------------------------------------------------------------------------
--- Index des plaques des véhicules NON persistés en jeu, tenu à jour par événements
--- (entityCreated / entityRemoved) au lieu de parcourir GetAllVehicles à chaque spawn.
--- Une reconstruction complète, étalée sur plusieurs images, sert de filet de sécurité.
-local foreignPlates = {}   -- plaque -> entité
-local foreignByEntity = {} -- entité -> plaque
-
-local function untrackForeign(entity)
-    local plate = foreignByEntity[entity]
-    if plate then
-        foreignByEntity[entity] = nil
-        if foreignPlates[plate] == entity then foreignPlates[plate] = nil end
-    end
-end
-
--- Trafic PNJ : les véhicules du trafic ambiant ne sont jamais des véhicules de garage,
--- inutile de suivre leur plaque. Types de population GTA (ePopulationType) :
--- 0 inconnu, 1 aléatoire permanent, 2 aléatoire garé, 3 patrouille, 4 scénario,
--- 5 ambiant, 6 permanent, 7 mission (créé par un script : garages, spawns…).
--- À VÉRIFIER : valeurs renvoyées côté serveur par GetEntityPopulationType (OneSync).
--- Si le natif est absent ou renvoie 0, le véhicule est suivi (comportement sûr).
-local ignoredPopulation = {}
-for _, t in ipairs(config.AntiDupe and config.AntiDupe.ignorePopulationTypes or {}) do
-    ignoredPopulation[t] = true
-end
-local hasPopulationNative = type(GetEntityPopulationType) == 'function'
-Streamer.stats.ambientIgnored = 0
-
-local function isAmbient(entity)
-    if not hasPopulationNative then return false end
-    local ok, pop = pcall(GetEntityPopulationType, entity)
-    return ok and ignoredPopulation[pop] == true
-end
-
-local function trackForeign(entity)
-    if Store.byEntity[entity] or not DoesEntityExist(entity) then
-        untrackForeign(entity)
-        return
-    end
-    local plate = U.normalizePlate(GetVehicleNumberPlateText(entity))
-    untrackForeign(entity)
-    if plate and plate ~= '' then
-        foreignPlates[plate] = entity
-        foreignByEntity[entity] = plate
-    end
-end
-
--- Plaque lue 1 s puis 5 s après la création (le temps que la ressource qui l'a créé la définisse)
-AddEventHandler('entityCreated', function(entity)
-    if GetEntityType(entity) ~= 2 then return end
-    if isAmbient(entity) then
-        Streamer.stats.ambientIgnored = Streamer.stats.ambientIgnored + 1
-        return
-    end
-    SetTimeout(1000, function() trackForeign(entity) end)
-    SetTimeout(5000, function() trackForeign(entity) end)
-end)
-
-AddEventHandler('entityRemoved', function(entity)
-    if foreignByEntity[entity] then untrackForeign(entity) end
-end)
-
---- Reconstruction complète, étalée (100 véhicules par image).
-local function rebuildForeignPlates()
-    local vehicles = GetAllVehicles()
-    local fresh, freshByEntity = {}, {}
-    for i = 1, #vehicles do
-        local veh = vehicles[i]
-        if not Store.byEntity[veh] and DoesEntityExist(veh) and not isAmbient(veh) then
-            local plate = U.normalizePlate(GetVehicleNumberPlateText(veh))
-            if plate and plate ~= '' then
-                fresh[plate] = veh
-                freshByEntity[veh] = plate
-            end
-        end
-        if i % 100 == 0 then Wait(0) end
-    end
-    foreignPlates, foreignByEntity = fresh, freshByEntity
-end
-Streamer.rebuildForeignPlates = rebuildForeignPlates
-
---- (tests / diagnostic) entité non persistée suivie pour cette plaque, ou nil
-function Streamer.trackedForeign(plate)
-    return foreignPlates[plate]
-end
-
---- Entité non persistée portant cette plaque, ou nil (vérifiée avec les natifs).
-local function foreignWithPlate(plate)
-    local other = foreignPlates[plate]
-    if not other then return nil end
-    if Store.byEntity[other] or not DoesEntityExist(other)
-        or U.normalizePlate(GetVehicleNumberPlateText(other)) ~= plate then
-        untrackForeign(other)
-        return nil
-    end
-    return other
-end
-
 --- Renvoie true si le spawn peut avoir lieu.
 local function preSpawnChecks(rec)
     -- 1. État garage (véhicule joueur) : ne jamais faire exister un véhicule rangé/en fourrière
@@ -523,29 +429,13 @@ local function preSpawnChecks(rec)
         end
     end
 
-    -- 2. Un véhicule non persisté avec la même plaque est déjà en jeu ?
-    local other = foreignWithPlate(rec.plate)
-    if other then
-        untrackForeign(other)
-        if rec.vehicleId then
-            -- sorti du garage entre-temps : l'entité vivante gagne, on lui transfère la persistance
-            Bridge.logs.log(0, 'anti-dupe', ('véhicule %s (%s) déjà en jeu : persistance transférée'):format(rec.id, rec.plate))
-            Persist.unregister(rec.id, 'superseded')
-            Persist.register(other, { preferNew = true })
-        else
-            Bridge.logs.log(0, 'anti-dupe', ('véhicule staff %s : plaque %s déjà utilisée en jeu, spawn reporté'):format(rec.id, rec.plate))
-            rec.retryAt = GetGameTimer() + 60000
-            Store.setState(rec, 'data')
-        end
-        return false
-    end
-    return true
+    -- 2. Un véhicule non persisté avec la même plaque est-il déjà en jeu ?
+    return AntiDupe.checkBeforeSpawn(rec)
 end
 
 -------------------------------------------------------------------------------
 -- Consommation de la file
 -------------------------------------------------------------------------------
-
 local function worker(rec)
     local ok, err = pcall(function()
         if not preSpawnChecks(rec) then
@@ -575,7 +465,7 @@ local function processQueue()
     if now - perPlayerWindow >= 1000 then
         perPlayer, perPlayerWindow = {}, now
     end
-    local maxPerSecond = cfg.maxSpawnsPerPlayerPerSecond or 1000
+    local maxPerSecond = cfg.maxSpawnsPerPlayerPerSecond
     local budget = cfg.spawnBudget
     local deferred, pops = nil, 0
     local maxPops = cfg.spawnBudget * 4
@@ -615,12 +505,10 @@ function Streamer.inflight()
 end
 
 -------------------------------------------------------------------------------
--- Passe sur les véhicules en jeu : position + despawn
+-- Véhicules en jeu : position + despawn
 -------------------------------------------------------------------------------
---- Un véhicule en jeu s'est déplacé depuis le tick précédent.
-local teleportDistance = config.Security.teleportDistance
-
-function Streamer.onLiveMoved(rec, entity, moved)
+--- Un véhicule en jeu s'est déplacé depuis sa dernière lecture.
+local function onLiveMoved(rec, entity, moved)
     Saver.markDirty(rec, Store.D.META)
     rec.activeSinceSnap = true
     if moved > teleportDistance then
@@ -633,36 +521,6 @@ function Streamer.onLiveMoved(rec, entity, moved)
     end
     -- déplacé sans conducteur (poussé, remorqué, percuté) : snapshot quand il s'immobilise
     if GetPedInVehicleSeat(entity, -1) == 0 then rec.unattendedMove = true end
-end
-
---- Filet de sécurité : un véhicule non persisté porte la plaque d'un véhicule
---- persistant en jeu (doublon). La copie récente (celle du joueur) gagne.
-local sweepRejected = {} -- entités déjà refusées (ex. plaque clonée sur un autre modèle)
-
-local function dupeSweep(tickNo)
-    if tickNo % 400 == 0 then sweepRejected = {} end
-    -- ids copiés : on cède la main pendant le parcours (tranches du tick)
-    local ids = {}
-    for id in pairs(Store.live) do ids[#ids + 1] = id end
-    for i = 1, #ids do
-        maybeYield()
-        local id = ids[i]
-        local rec = records[id]
-        local other = rec and rec.spawnState == 'live' and foreignPlates[rec.plate]
-        if other and not sweepRejected[other] then
-            other = foreignWithPlate(rec.plate)
-            if other then
-                sweepRejected[other] = true
-                CreateThread(function()
-                    local ok = Persist.register(other, { preferNew = true })
-                    if ok then
-                        sweepRejected[other] = nil
-                        untrackForeign(other)
-                    end
-                end)
-            end
-        end
-    end
 end
 
 -- Chunks « proches d'un joueur » (par bucket) : un véhicule hors de ces chunks est
@@ -694,8 +552,6 @@ local function buildNearChunks()
     return left
 end
 
-local coldEvery = Store.coldEvery
-
 --- Lit la position réelle d'un véhicule en jeu (natifs) et réagit au déplacement.
 local function poll(rec, entity)
     local c = GetEntityCoords(entity)
@@ -709,7 +565,7 @@ local function poll(rec, entity)
         if dx * dx + dy * dy + dz * dz <= 0.0025 and rec.coldPolls % 4 ~= 0 then
             if rec.unattendedMove then
                 rec.unattendedMove = nil
-                CreateThread(function() Saver.requestSnapshot(rec) end)
+                CreateThread(function() Snapshots.requestSnapshot(rec) end)
             end
             return 0
         end
@@ -728,7 +584,7 @@ local function poll(rec, entity)
     if moved > 0.05 or rec.bucket ~= oldBucket then
         rec.hot, rec.idlePolls = true, 0
         Store.hot[rec.id] = true
-        Streamer.onLiveMoved(rec, entity, moved)
+        onLiveMoved(rec, entity, moved)
     else
         -- redevient « froid » après 3 lectures immobiles
         rec.idlePolls = (rec.idlePolls or 0) + 1
@@ -739,15 +595,15 @@ local function poll(rec, entity)
         if rec.unattendedMove then
             -- immobile depuis une lecture : on récupère l'état complet (dégâts du remorquage…)
             rec.unattendedMove = nil
-            CreateThread(function() Saver.requestSnapshot(rec) end)
+            CreateThread(function() Snapshots.requestSnapshot(rec) end)
         end
     end
     return moved
 end
 
---- Traite un véhicule en jeu. fullCheck = examiner aussi un véhicule froid hors de sa tranche
---- (après un changement de position/bucket des joueurs).
-local function maintainOne(rec, entity, tickNo, now, scheduled)
+--- Traite un véhicule en jeu. scheduled = sa position doit être relue ce tick
+--- (véhicule en mouvement ou tranche de véhicules garés).
+local function maintainOne(rec, entity, now, scheduled)
     local b = nearChunks[rec.bucket]
     local near = b and b[rec.ckey]
     local polled, moved = false, 0
@@ -778,9 +634,8 @@ local function maintainOne(rec, entity, tickNo, now, scheduled)
 end
 
 --- Véhicules en jeu : les « chauds » (en mouvement) sont relus à chaque tick, les
---- « froids » (garés) par tranche, un tick sur coldPollEvery. Les natifs ne sont
---- appelés que pour ces lectures. Si un joueur a changé de chunk/bucket, tous les
---- véhicules sont re-classés (simple consultation de table, sans natif).
+--- « froids » (garés) par tranche, un tick sur coldPollEvery. S'ajoutent ceux des
+--- chunks qui ne sont plus proches d'un joueur (despawn certain).
 local function liveMaintenance(tickNo)
     local left = buildNearChunks()
     local now = GetGameTimer()
@@ -815,7 +670,7 @@ local function liveMaintenance(tickNo)
         local id = ids[i]
         local rec, entity = records[id], Store.live[id]
         if rec and entity and rec.spawnState == 'live' then
-            maintainOne(rec, entity, tickNo, now, sched[i])
+            maintainOne(rec, entity, now, sched[i])
         elseif not entity then
             Store.hot[id] = nil
         end
@@ -827,7 +682,6 @@ end
 -- Boucles
 -------------------------------------------------------------------------------
 local lastChunkVersion = -1
-
 
 local function tick()
     local t0 = U.nowMs()
@@ -863,7 +717,7 @@ local function tick()
                 p.retryAt = nil
                 evalPlayer(p, now)
                 maybeYield(true)
-                p.evalX, p.evalY, p.evalBucket, p.evalTick, p.evalKey = p.x, p.y, p.bucket, tickNo, p.ckey
+                p.evalX, p.evalY, p.evalBucket, p.evalKey = p.x, p.y, p.bucket, p.ckey
                 -- nos propres mises en file ne modifient pas les versions de chunk :
                 -- pas de ré-évaluation en boucle
                 p.evalSig = sig
@@ -879,10 +733,11 @@ local function tick()
     tp = U.nowMs()
     liveMaintenance(tickNo)
     ph.live = ph.live + (U.nowMs() - tp - (slicer.waited - w2))
+    local w3 = slicer.waited
     tp = U.nowMs()
-    if tickNo % 10 == 0 and Store.liveCount > 0 then dupeSweep(tickNo) end
-    ph.sweep = ph.sweep + (U.nowMs() - tp)
-    if tickNo % 60 == 0 then CreateThread(rebuildForeignPlates) end
+    if tickNo % 10 == 0 and Store.liveCount > 0 then AntiDupe.sweep(maybeYield) end
+    ph.sweep = ph.sweep + (U.nowMs() - tp - (slicer.waited - w3))
+    if tickNo % 60 == 0 then CreateThread(AntiDupe.rebuild) end
 
     local dt = U.nowMs() - t0 - slicer.waited
     Streamer.stats.lastTickMs = dt
@@ -891,7 +746,7 @@ end
 
 function Streamer.start()
     initConnected()
-    CreateThread(rebuildForeignPlates)
+    CreateThread(AntiDupe.rebuild)
     CreateThread(function()
         while true do
             local started = GetGameTimer()

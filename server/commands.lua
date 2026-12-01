@@ -7,10 +7,7 @@ local Store = require 'server.store'
 local Bridge = require 'bridge.server'
 local Persist = require 'server.persist'
 
-local function notify(src, msg, kind)
-    if src == 0 then print(msg) return end
-    Bridge.framework.notify(src, msg, kind)
-end
+local notify = Bridge.framework.notify
 
 local function currentVehicle(src)
     if src == 0 then return nil end

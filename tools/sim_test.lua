@@ -159,7 +159,7 @@ R.advance(5000)
 check('hystérésis : pas de despawn entre spawn et despawn radius', probe.spawnState == 'live', probe.spawnState)
 
 -- 3. Départ du joueur : tout disparaît, positions sauvegardées
-local SaverEarly = require 'server.saver'
+local SnapshotsEarly = require 'server.snapshots'
 -- véhicules restés garés (jamais utilisés depuis leur dernier snapshot) : aucune demande au client
 local requestsBefore = 0
 for _, ev in ipairs(R.clientEvents) do if ev.name == 'qbx_persistence:client:requestSnapshot' then requestsBefore = requestsBefore + 1 end end
@@ -167,15 +167,15 @@ for _, ev in ipairs(R.clientEvents) do if ev.name == 'qbx_persistence:client:req
 local usedRec
 for _, rec in pairs(Store.records) do if rec.spawnState == 'live' and rec.x < 100 then usedRec = rec break end end
 usedRec.activeSinceSnap = true
-local snapsBeforeDespawn = SaverEarly.stats.snapshots
+local snapsBeforeDespawn = SnapshotsEarly.stats.snapshots
 -- le propriétaire réseau simulé (joueur le plus proche dans 424 m) reste joignable pendant le despawn
 R.movePlayer(1, 380.0, 120.0)
 -- véhicules garés encore dans un chunk proche : ré-examinés à leur tranche (≤ coldPollEvery ticks)
 R.advance(config.Streaming.coldPollEvery * config.Streaming.tickInterval + 6000)
 local requestsAfter = 0
 for _, ev in ipairs(R.clientEvents) do if ev.name == 'qbx_persistence:client:requestSnapshot' then requestsAfter = requestsAfter + 1 end end
-check('despawn : snapshot final reçu pour un véhicule utilisé', SaverEarly.stats.snapshots > snapsBeforeDespawn,
-    SaverEarly.stats.snapshots - snapsBeforeDespawn)
+check('despawn : snapshot final reçu pour un véhicule utilisé', SnapshotsEarly.stats.snapshots > snapsBeforeDespawn,
+    SnapshotsEarly.stats.snapshots - snapsBeforeDespawn)
 check('despawn : aucune demande pour les véhicules restés garés', requestsAfter - requestsBefore == 1, requestsAfter - requestsBefore)
 check('despawn : véhicule utilisé bien despawné', usedRec.spawnState == 'data')
 R.movePlayer(1, 5000.0, 5000.0)
@@ -261,11 +261,12 @@ DeleteEntity(fake)
 
 -- 11. Write-behind : flush par lots, delta, reprise après échec
 local Saver = require 'server.saver'
+local Snapshots = require 'server.snapshots'
 R.advance(31000) -- un flush complet
 check('flush : plus rien de sale après un flush', Saver.dirtyCount == 0, Saver.dirtyCount)
 local someLive
 for _, rec in pairs(Store.records) do if rec.spawnState == 'live' and rec.vehicleId then someLive = rec break end end
-local snapBefore = Saver.stats.snapshots
+local snapBefore = Snapshots.stats.snapshots
 local e = R.entities[someLive.entity]
 local function sendSnap(props)
     R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'exit',
@@ -276,7 +277,7 @@ playerAt(someLive.x + 2.0, someLive.y)
 R.advance(2000)
 sendSnap({ plate = e.plate, model = e.model, color1 = 5 })
 R.advance(600)
-check('snapshot reçu', Saver.stats.snapshots == snapBefore + 1, Saver.stats.snapshots)
+check('snapshot reçu', Snapshots.stats.snapshots == snapBefore + 1, Snapshots.stats.snapshots)
 check('snapshot modifié → record sale (PROPS)', (someLive.dirty & Store.D.PROPS) ~= 0, someLive.dirty)
 R.advance(31000)
 check('flush → record propre', someLive.dirty == 0 and Saver.dirtyCount == 0, someLive.dirty)
@@ -287,16 +288,16 @@ R.advance(600)
 check('snapshot identique (ordre des clés différent) → props non réécrites', someLive.dirty & Store.D.PROPS == 0, someLive.dirty)
 
 -- même contenu renvoyé : chemin rapide (ni assainissement ni sérialisation)
-local fastBefore = Saver.stats.fastPath
+local fastBefore = Snapshots.stats.fastPath
 sendSnap({ model = e.model, color1 = 5, plate = e.plate })
 R.advance(600)
-check('empreinte : snapshot identique traité par le chemin rapide', Saver.stats.fastPath == fastBefore + 1, Saver.stats.fastPath - fastBefore)
+check('empreinte : snapshot identique traité par le chemin rapide', Snapshots.stats.fastPath == fastBefore + 1, Snapshots.stats.fastPath - fastBefore)
 
 -- plaque incohérente : rejet
-local snaps = Saver.stats.snapshots
+local snaps = Snapshots.stats.snapshots
 sendSnap({ plate = 'FAUSSE', model = e.model })
 R.advance(600)
-check('snapshot avec plaque incohérente rejeté', Saver.stats.snapshots == snaps)
+check('snapshot avec plaque incohérente rejeté', Snapshots.stats.snapshots == snaps)
 
 -- échec de transaction : les bits sont conservés
 sendSnap({ plate = e.plate, model = e.model, color1 = 9 })
@@ -309,19 +310,19 @@ R.advance(31000)
 check('flush suivant : changements écrits', someLive.dirty == 0)
 
 -- 12. Véhicule poussé sans conducteur → snapshot quand il s'immobilise
-local snaps2 = Saver.stats.snapshots
+local snaps2 = Snapshots.stats.snapshots
 e.x = e.x + 4.0
 -- véhicule garé (« froid ») : position relue au plus tard après coldPollEvery ticks
 R.advance(config.Streaming.coldPollEvery * config.Streaming.tickInterval + 4000)
-check('poussé puis immobile → snapshot demandé', Saver.stats.snapshots > snaps2, Saver.stats.snapshots - snaps2)
+check('poussé puis immobile → snapshot demandé', Snapshots.stats.snapshots > snaps2, Snapshots.stats.snapshots - snaps2)
 check('position mise à jour', math.abs(someLive.x - e.x) < 0.01)
 
 -- 13. Un client non propriétaire et non conducteur ne peut pas envoyer de snapshot
 R.addPlayer(9, someLive.x + 10.0, someLive.y) -- le joueur 1 (à 2 m) reste propriétaire réseau
-local snaps3 = Saver.stats.snapshots
+local snaps3 = Snapshots.stats.snapshots
 R.clientSends(9, 'qbx_persistence:server:snapshot', e.netId, 'exit', { props = { plate = e.plate, model = e.model, color1 = 1 } })
 R.advance(600)
-check('snapshot d\'un non-propriétaire refusé', Saver.stats.snapshots == snaps3)
+check('snapshot d\'un non-propriétaire refusé', Snapshots.stats.snapshots == snaps3)
 R.removePlayer(9)
 
 -- 14. Déformation : validation et stockage séparé
@@ -358,7 +359,7 @@ check('réparation : flush effectué', R.db.transactions > before and someLive.d
 
 -- 15. Sécurité
 R.advance(31000)
-local function snapCount() return Saver.stats.snapshots end
+local function snapCount() return Snapshots.stats.snapshots end
 -- props invalides
 local c0 = snapCount()
 R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'exit', { props = { plate = e.plate, model = e.model, modEngine = 999 } })
@@ -601,38 +602,39 @@ for _, rec in pairs(Store.records) do
         burst[#burst + 1] = rec
     end
 end
-local done0 = Saver.stats.snapshots
+local done0 = Snapshots.stats.snapshots
 for i, rec in ipairs(burst) do
     local be = R.entities[rec.entity]
     R.clientSends(1, 'qbx_persistence:server:snapshot', be.netId, 'damage',
         { props = { plate = be.plate, model = be.model, color1 = 100 + i } })
 end
 R.advance(1100)
-local after1s = Saver.stats.snapshots - done0
+local after1s = Snapshots.stats.snapshots - done0
 check('lissage : ~2 snapshots modifiés traités par seconde', after1s >= 1 and after1s <= 3, after1s)
 R.advance(5000)
-check('lissage : toute la rafale traitée ensuite', Saver.stats.snapshots - done0 == #burst, Saver.stats.snapshots - done0)
+check('lissage : toute la rafale traitée ensuite', Snapshots.stats.snapshots - done0 == #burst, Snapshots.stats.snapshots - done0)
 config.Save.fullIngestPerSecond = 20
 
 -- 25. Trafic PNJ : plaques non suivies (anti-dupe), véhicules de scripts toujours suivis
-local ign0 = Streamer.stats.ambientIgnored
+local AntiDupe = require 'server.antidupe'
+local ign0 = AntiDupe.stats.ambientIgnored
 local npc = R.spawnTraffic(150.0, 150.0, 'NPCTRAF1')
 local scripted = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 160.0, 150.0, 30.0, 0.0)
 SetVehicleNumberPlateText(scripted, 'SCRIPT01')
 R.advance(6000)
-check('trafic PNJ : ignoré à la création', Streamer.stats.ambientIgnored == ign0 + 1)
-check('trafic PNJ : plaque non suivie', Streamer.trackedForeign('NPCTRAF1') == nil)
-check('véhicule de script : plaque suivie', Streamer.trackedForeign('SCRIPT01') == scripted)
-CreateThread(Streamer.rebuildForeignPlates)
+check('trafic PNJ : ignoré à la création', AntiDupe.stats.ambientIgnored == ign0 + 1)
+check('trafic PNJ : plaque non suivie', AntiDupe.tracked('NPCTRAF1') == nil)
+check('véhicule de script : plaque suivie', AntiDupe.tracked('SCRIPT01') == scripted)
+CreateThread(AntiDupe.rebuild)
 R.advance(1000)
 check('reconstruction : trafic toujours ignoré, script suivi',
-    Streamer.trackedForeign('NPCTRAF1') == nil and Streamer.trackedForeign('SCRIPT01') == scripted)
+    AntiDupe.tracked('NPCTRAF1') == nil and AntiDupe.tracked('SCRIPT01') == scripted)
 -- natif absent / type 0 : suivi par sécurité
 R.entities[npc].popType = 0
 SetVehicleNumberPlateText(npc, 'NPCTRAF2')
 TriggerEvent('entityCreated', npc)
 R.advance(6000)
-check('type de population inconnu : suivi (comportement sûr)', Streamer.trackedForeign('NPCTRAF2') == npc)
+check('type de population inconnu : suivi (comportement sûr)', AntiDupe.tracked('NPCTRAF2') == npc)
 -- un PNJ volé dont la plaque est celle d'un véhicule joueur « sorti » reste auto-persistable (sans l'index)
 DeleteEntity(npc)
 DeleteEntity(scripted)
@@ -668,6 +670,12 @@ for bucket, chunks in pairs(Store.chunks) do
     end
 end
 check('compteurs et cellules par chunk cohérents après tous les scénarios', bad == 0, bad)
+
+-- 27. /pprofile : toutes les statistiques sont lisibles (pas de valeur manquante)
+local profOk, profLines = pcall(require('server.admin').profile)
+check('/pprofile : statistiques complètes', profOk and type(profLines) == 'table' and #profLines >= 8, profLines)
+R.commands[config.Commands.profile](0, {}, '')
+check('/pprofile depuis la console : sans erreur', true)
 
 print(('Streamer : dernier tick %.3f ms, max %.3f ms, file max %d'):format(
     Streamer.stats.lastTickMs, Streamer.stats.maxTickMs, Streamer.stats.queuePeak))

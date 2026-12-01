@@ -22,7 +22,7 @@ function Snapshot.build(vehicle)
         extra = {
             mileage = Bridge.mileage.get(vehicle),
             engineOn = GetIsVehicleEngineRunning(vehicle),
-            -- informations pour les politiques « détruit / dans l'eau » (phase 7)
+            -- informations pour les politiques « détruit / dans l'eau » (server/policies.lua)
             destroyed = IsEntityDead(vehicle) or GetVehicleEngineHealth(vehicle) <= -3900.0,
             submerged = GetEntitySubmergedLevel(vehicle),
         },

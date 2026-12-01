@@ -87,25 +87,8 @@ local function decode(data)
     return tonumber(gx), tonumber(gy), tonumber(gz), entries
 end
 
--- Une seule réapplication à la fois : plusieurs véhicules déformés qui apparaissent
--- ensemble sont traités l'un après l'autre (charge client lissée)
-local busy = false
-
---- Ré-applique la déformation (bloquant : plusieurs passes sur quelques frames).
-function Deform.apply(vehicle, data)
-    if not cfg.enabled or type(data) ~= 'string' or data == '' then return end
-    local waited = 0
-    while busy and waited < 10000 do
-        Wait(100)
-        waited = waited + 100
-    end
-    busy = true
-    local ok, err = pcall(Deform.applyNow, vehicle, data)
-    busy = false
-    if not ok then U.debug('déformation : %s', tostring(err)) end
-end
-
-function Deform.applyNow(vehicle, data)
+--- Passes de SetVehicleDamage jusqu'à approcher la déformation cible.
+local function applyPasses(vehicle, data)
     local gx, gy, gz, entries = decode(data)
     if not gx or #entries == 0 then return end
 
@@ -141,6 +124,24 @@ function Deform.applyNow(vehicle, data)
         if remaining == 0 then break end
         Wait(cfg.passDelay)
     end
+end
+
+-- Une seule réapplication à la fois : plusieurs véhicules déformés qui apparaissent
+-- ensemble sont traités l'un après l'autre (charge client lissée)
+local busy = false
+
+--- Ré-applique la déformation (bloquant : plusieurs passes sur quelques frames).
+function Deform.apply(vehicle, data)
+    if not cfg.enabled or type(data) ~= 'string' or data == '' then return end
+    local waited = 0
+    while busy and waited < 10000 do
+        Wait(100)
+        waited = waited + 100
+    end
+    busy = true
+    local ok, err = pcall(applyPasses, vehicle, data)
+    busy = false
+    if not ok then U.debug('déformation : %s', tostring(err)) end
 end
 
 return Deform

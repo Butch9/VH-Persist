@@ -8,6 +8,7 @@ local L = require 'shared.locale'
 local Store = require 'server.store'
 local Bridge = require 'bridge.server'
 local Saver = require 'server.saver'
+local Snapshots = require 'server.snapshots'
 local Persist = require 'server.persist'
 
 local F, D = Store.F, Store.D
@@ -94,7 +95,7 @@ local function evaluate(rec, entity, extra)
             if destroyed then
                 if not serverSaysDestroyed(rec.entity) then return end -- réparé entre-temps
             else
-                Saver.requestSnapshot(rec) -- état d'immersion à jour
+                Snapshots.requestSnapshot(rec) -- état d'immersion à jour
                 if rec.removed or (rec.lastSubmerged or 0) < cfg.waterLevel then return end
             end
         end
@@ -102,7 +103,7 @@ local function evaluate(rec, entity, extra)
     end)
 end
 
-Saver.onSnapshot = function(rec, entity, extra)
+Snapshots.onSnapshot = function(rec, entity, extra)
     evaluate(rec, entity, extra)
 end
 

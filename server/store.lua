@@ -1,22 +1,31 @@
 --[[
-    Store : état en mémoire (source de vérité pendant le runtime).
+    Store : état en mémoire, source de vérité pendant le runtime (la base n'est
+    que le stockage froid, alimenté par server/saver.lua).
 
-    Record (métadonnées légères, toujours en RAM) :
+    Record — métadonnées légères, toujours en RAM :
       id, vehicleId, citizenid, plate, model, hash, vtype,
-      x, y, z, h, cx, cy, ckey, bucket, flags, propsHash, lastInteraction
-    Runtime uniquement :
-      entity, netId, spawnState, applied, dirty, deformHash, ...
+      x, y, z, h, cx, cy, ckey, cell, bucket, flags, propsHash, lastInteraction
+    Record — champs de runtime (jamais en base) :
+      entity, netId, spawnState, applied, dirty, hot, activeSinceSnap, ...
 
-    spawnState : 'data'       véhicule uniquement en données
-                 'queued'     dans la file de spawn
-                 'spawning'   création de l'entité en cours
-                 'applying'   entité créée, props en cours d'application
-                 'live'       entité en jeu, props appliquées
-                 'despawning' sauvegarde + suppression en cours
-                 'hold'       en attente d'une vérification (suppression externe…)
+    spawnState (à modifier UNIQUEMENT via Store.setState) :
+      'data'       véhicule uniquement en données
+      'queued'     dans la file de spawn
+      'spawning'   création de l'entité en cours
+      'applying'   entité créée, props en cours d'application
+      'live'       entité en jeu, props appliquées
+      'despawning' sauvegarde + suppression en cours
+      'hold'       en attente d'une vérification (suppression externe…)
 
-    HeavyCache : props JSON + déformation, LRU. Les entrées des véhicules
-    sales ou en jeu sont épinglées (jamais évincées).
+    Index :
+      chunks[bucket][ckey] = { ids, count, version, data, dataCount, nonData, cells }
+        - data / dataCount : véhicules « en données » (candidats au spawn)
+        - nonData          : véhicules en jeu, en file ou en attente (places réservées)
+        - cells            : véhicules « en données » par cellule fine (Chunks.cellSize)
+        - version          : incrémentée à chaque changement (signature des joueurs)
+      live / liveSlices / hot : véhicules en jeu, répartis en tranches de lecture
+    HeavyCache : props JSON + déformation, LRU. Les entrées des véhicules sales
+    ou en jeu sont épinglées (jamais évincées).
 ]]
 local config = require 'config'
 local U = require 'shared.utils'
@@ -30,26 +39,17 @@ local Store = {
     live = {},        -- id -> entity
     liveCount = 0,
     -- véhicules en jeu répartis en tranches (lecture étalée des véhicules garés)
-    coldEvery = math.max(config.Streaming.coldPollEvery or 8, 1),
+    coldEvery = math.max(config.Streaming.coldPollEvery, 1),
     liveSlices = {},  -- tranche -> { [id] = true }
     liveSlot = {},    -- id -> tranche
     hot = {},         -- id -> true (véhicules en mouvement, relus à chaque tick)
-    chunks = {},      -- bucket -> chunkKey -> { ids = {[id]=true}, count, version }
-    chunkVersion = 0, -- compteur global (signature rapide)
-    maxId = 0,        -- plus grand id chargé (parcours étalé sans pairs)
+    chunks = {},      -- bucket -> chunkKey -> chunk (voir en-tête)
+    chunkVersion = 0, -- somme de toutes les versions (détection rapide d'un changement)
+    maxId = 0,        -- plus grand id chargé (parcours par id, sans pairs)
 }
 
--- Bits de la colonne flags
-Store.F = {
-    LOCKED     = 1,
-    FROZEN     = 2,
-    INVINCIBLE = 4,
-    ENGINE     = 8,
-    STAFF      = 16,
-    DESTROYED  = 32,
-    TEST       = 64,
-    DEFORMED   = 128,
-}
+-- Bits de la colonne flags (définis dans shared/utils.lua, communs au client)
+Store.F = U.FLAGS
 
 -- Bits « dirty »
 Store.D = {
@@ -61,6 +61,11 @@ Store.D = {
 -------------------------------------------------------------------------------
 -- Index spatial
 -------------------------------------------------------------------------------
+local floor = math.floor
+local chunkSize = config.Chunks.size
+local cellsPerSide = math.max(1, math.ceil(chunkSize / config.Chunks.cellSize))
+Store.cellSize, Store.cellsPerSide = chunkSize / cellsPerSide, cellsPerSide
+
 local function getChunk(bucket, key, create)
     local b = Store.chunks[bucket]
     if not b then
@@ -70,8 +75,6 @@ local function getChunk(bucket, key, create)
     end
     local c = b[key]
     if not c and create then
-        -- data / dataCount : véhicules « en données » (candidats au spawn) ;
-        -- nonData : véhicules en jeu, en file, en cours ou en attente (places réservées)
         c = { ids = {}, count = 0, version = 0, data = {}, dataCount = 0, nonData = 0, cells = {} }
         b[key] = c
     end
@@ -79,22 +82,24 @@ local function getChunk(bucket, key, create)
 end
 Store.getChunk = getChunk
 
--- Grille fine à l'intérieur d'un chunk (véhicules « en données » seulement) :
--- l'évaluation d'un joueur ne parcourt que les cellules qui touchent son cercle de spawn.
-local chunkSize = config.Chunks.size
-local cellSize = config.Chunks.cellSize or 50.0
-local cellsPerSide = math.max(1, math.ceil(chunkSize / cellSize))
-Store.cellSize, Store.cellsPerSide = chunkSize / cellsPerSide, cellsPerSide
+local function bump(c)
+    c.version = c.version + 1
+    Store.chunkVersion = Store.chunkVersion + 1
+end
 
+--- Cellule fine du record dans son chunk.
 local function cellOf(rec)
-    local lx = math.floor((rec.x - rec.cx * chunkSize) / Store.cellSize)
-    local ly = math.floor((rec.y - rec.cy * chunkSize) / Store.cellSize)
-    if lx < 0 then lx = 0 elseif lx >= cellsPerSide then lx = cellsPerSide - 1 end
-    if ly < 0 then ly = 0 elseif ly >= cellsPerSide then ly = cellsPerSide - 1 end
+    local lx = floor((rec.x - rec.cx * chunkSize) / Store.cellSize)
+    local ly = floor((rec.y - rec.cy * chunkSize) / Store.cellSize)
+    lx = math.min(math.max(lx, 0), cellsPerSide - 1)
+    ly = math.min(math.max(ly, 0), cellsPerSide - 1)
     return lx * cellsPerSide + ly
 end
 
-local function cellAdd(c, rec)
+--- Ajoute le record aux véhicules « en données » du chunk (et à sa cellule).
+local function addData(c, rec)
+    c.data[rec.id] = true
+    c.dataCount = c.dataCount + 1
     local k = cellOf(rec)
     rec.cell = k
     local set = c.cells[k]
@@ -102,7 +107,10 @@ local function cellAdd(c, rec)
     set[rec.id] = true
 end
 
-local function cellRemove(c, rec)
+--- Retire le record des véhicules « en données » du chunk (et de sa cellule).
+local function removeData(c, rec)
+    c.data[rec.id] = nil
+    c.dataCount = c.dataCount - 1
     local set = rec.cell and c.cells[rec.cell]
     if set then
         set[rec.id] = nil
@@ -111,23 +119,12 @@ local function cellRemove(c, rec)
     rec.cell = nil
 end
 
-local function bump(c)
-    c.version = c.version + 1
-    Store.chunkVersion = Store.chunkVersion + 1
-end
-
 local function indexChunk(rec)
     local c = getChunk(rec.bucket, rec.ckey, true)
     if not c.ids[rec.id] then
         c.ids[rec.id] = true
         c.count = c.count + 1
-        if rec.spawnState == 'data' then
-            c.data[rec.id] = true
-            c.dataCount = c.dataCount + 1
-            cellAdd(c, rec)
-        else
-            c.nonData = c.nonData + 1
-        end
+        if rec.spawnState == 'data' then addData(c, rec) else c.nonData = c.nonData + 1 end
     end
     bump(c)
 end
@@ -139,19 +136,13 @@ local function unindexChunk(rec)
     if c and c.ids[rec.id] then
         c.ids[rec.id] = nil
         c.count = c.count - 1
-        if c.data[rec.id] then
-            c.data[rec.id] = nil
-            c.dataCount = c.dataCount - 1
-            cellRemove(c, rec)
-        else
-            c.nonData = c.nonData - 1
-        end
+        if c.data[rec.id] then removeData(c, rec) else c.nonData = c.nonData - 1 end
         bump(c)
     end
 end
 
 --- Change l'état de spawn d'un record en tenant à jour les compteurs du chunk.
---- (Toute modification de rec.spawnState doit passer par ici.)
+--- Toute modification de rec.spawnState doit passer par ici.
 function Store.setState(rec, state)
     local old = rec.spawnState
     rec.spawnState = state
@@ -160,20 +151,16 @@ function Store.setState(rec, state)
     if not c or not c.ids[rec.id] then return end
     if state == 'data' then
         if not c.data[rec.id] then
-            c.data[rec.id] = true
-            c.dataCount = c.dataCount + 1
+            addData(c, rec)
             c.nonData = c.nonData - 1
-            cellAdd(c, rec)
         end
     elseif c.data[rec.id] then
-        c.data[rec.id] = nil
-        c.dataCount = c.dataCount - 1
+        removeData(c, rec)
         c.nonData = c.nonData + 1
-        cellRemove(c, rec)
     end
 end
 
---- Signale qu'un véhicule du chunk a changé d'état (ex. redevenu « data »).
+--- Signale aux joueurs voisins qu'un véhicule du chunk a changé (ex. redevenu « data »).
 function Store.touch(rec)
     local c = getChunk(rec.bucket, rec.ckey, false)
     if c then bump(c) end
@@ -229,25 +216,16 @@ function Store.setPosition(rec, x, y, z, h, bucket)
         indexChunk(rec)
     else
         rec.x, rec.y, rec.z, rec.h = x, y, z, h
-        if rec.cell and rec.spawnState == 'data' then
+        -- véhicule « en données » déplacé dans son chunk : changer de cellule si besoin
+        if rec.cell and rec.spawnState == 'data' and cellOf(rec) ~= rec.cell then
             local c = getChunk(rec.bucket, rec.ckey, false)
-            if c and cellOf(rec) ~= rec.cell then
-                cellRemove(c, rec)
-                cellAdd(c, rec)
+            if c then
+                removeData(c, rec)
+                addData(c, rec)
             end
         end
     end
     return moved
-end
-
---- Recalcule les chunks (ex. taille de chunk modifiée) : renvoie true si changé.
-function Store.recomputeChunk(rec)
-    local cx, cy = U.chunkOf(rec.x, rec.y)
-    if cx == rec.cx and cy == rec.cy then return false end
-    unindexChunk(rec)
-    rec.cx, rec.cy, rec.ckey = cx, cy, U.chunkKey(cx, cy)
-    indexChunk(rec)
-    return true
 end
 
 function Store.setLive(rec, entity)
@@ -293,13 +271,6 @@ function Store.remove(id)
     Store.dropHeavy(id)
     rec.removed = true
     return rec
-end
-
---- Change la plaque indexée d'un record.
-function Store.setPlate(rec, plate)
-    if Store.byPlate[rec.plate] == rec.id then Store.byPlate[rec.plate] = nil end
-    rec.plate = plate
-    Store.byPlate[plate] = rec.id
 end
 
 -------------------------------------------------------------------------------

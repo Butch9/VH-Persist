@@ -7,7 +7,7 @@ local config = require 'config'
 local U = require 'shared.utils'
 local Bridge = require 'bridge.server'
 local Security = require 'server.security'
-local Saver = require 'server.saver'
+local Snapshots = require 'server.snapshots'
 local Spawner = require 'server.spawner'
 local Persist = require 'server.persist'
 local Exclusions = require 'server.exclusions'
@@ -48,7 +48,7 @@ RegisterNetEvent('qbx_persistence:server:snapshot', function(netId, reason, payl
     end
     if reason == 'request' then
         -- réponse à une demande du serveur : bornée par le serveur lui-même
-        if math.type(reqId) ~= 'integer' or not Saver.hasPending(src, reqId) then return end
+        if math.type(reqId) ~= 'integer' or not Snapshots.hasPending(src, reqId) then return end
     elseif not Security.allow(src, 'snapshot') then
         return
     end
@@ -60,12 +60,12 @@ RegisterNetEvent('qbx_persistence:server:snapshot', function(netId, reason, payl
     local allowed, why = Security.canReport(src, entity, reason == 'request')
     if not allowed then
         U.debug('snapshot refusé (%s) de %s pour %s', why, src, rec.id)
-        if math.type(reqId) == 'integer' then Saver.resolveRequest(src, reqId, rec.id, false) end
+        if math.type(reqId) == 'integer' then Snapshots.resolveRequest(src, reqId, rec.id, false) end
         return
     end
 
-    local ok = Saver.submit(src, rec, entity, reason, payload)
-    if math.type(reqId) == 'integer' then Saver.resolveRequest(src, reqId, rec.id, ok) end
+    local ok = Snapshots.submit(src, rec, entity, reason, payload)
+    if math.type(reqId) == 'integer' then Snapshots.resolveRequest(src, reqId, rec.id, ok) end
 end)
 
 -------------------------------------------------------------------------------

@@ -6,6 +6,7 @@ local Store = require 'server.store'
 local Bridge = require 'bridge.server'
 local Security = require 'server.security'
 local Saver = require 'server.saver'
+local Snapshots = require 'server.snapshots'
 local Persist = require 'server.persist'
 
 local F = Store.F
@@ -91,7 +92,7 @@ end)
 exports('ForceSave', function(id)
     local rec = Store.get(id)
     if not rec then return false end
-    if rec.entity and rec.spawnState == 'live' then Saver.captureLive(rec, true) end
+    if rec.entity and rec.spawnState == 'live' then Snapshots.captureLive(rec, true) end
     if rec.removed then return false end
     if rec.dirty == 0 then return true end
     return Saver.flushRecord(rec)

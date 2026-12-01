@@ -184,7 +184,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 
 | Dossier | Contenu |
 |---|---|
-| `server/` | `store` (RAM, index, LRU), `db`, `streamer`, `spawner`, `saver`, `persist`, `security`, `net` (seuls events réseau), `exclusions` (shells/intérieurs), `policies`, `player` (menu + exports), `admin`, `commands`, `loadtest`, `main` |
+| `server/` | `main` (démarrage, arrêts), `store` (RAM, index spatial, LRU), `db`, `streamer` (proximité, file de spawn, despawn), `spawner`, `antidupe`, `saver` (write-behind), `snapshots` (réception de l'état client), `persist`, `security`, `net` (seuls events réseau), `exclusions`, `policies`, `player` (menu + exports), `admin`, `commands`, `loadtest` |
 | `client/` | `apply`, `snapshot`, `deformation`, `menus`, `debug`, `main` |
 | `bridge/` | un adaptateur par ressource externe (`<catégorie>/<nom>/server.lua` et `client.lua`) |
 | `shared/` | utilitaires (chunks, JSON canonique), locales |
@@ -348,7 +348,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Lint | `luacheck` + `.luacheckrc` | variables, portée ; chaque natif utilisé est listé après relecture, un natif inconnu ou mal orthographié déclenche un avertissement |
 | Cohérence | `tools/check.sh` | locales FR/EN identiques et complètes, events/callbacks émis ↔ enregistrés |
 | Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, empreinte rapide, index spatial, compteurs par chunk, LRU (29 tests) |
-| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports (105 scénarios, dont la cohérence des compteurs par chunk) |
+| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports (107 scénarios, dont la cohérence des compteurs par chunk et /pprofile) |
 | Client simulé | `tools/client_test.lua` | application des props, position (sous la map / eau / pont), déformation (format compatible avec le validateur serveur, réapplication), snapshots (sortie, moteur, dégâts, demande), menus, overlay, aucun thread au repos (49 tests) |
 | Resmon simulé | `tools/resmon_sim.lua` | coût CPU par image dans 13 scénarios serveur/client, comparé aux cibles (voir docs/RESMON.md). Lancé par `RESMON=1 ./tools/check.sh` (≈ 5 min) |
 | Fuzz | `tools/fuzz_test.lua [graine]` | JSON canonique (aller-retour, ordre des clés), assainissement des props et de la déformation sur des milliers d'entrées aléatoires et hostiles (5 graines) |

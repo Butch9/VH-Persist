@@ -16,10 +16,7 @@ local F = Store.F
 local EMPTY_PROPS = U.canonicalJson({ p = {}, x = {} })
 local EMPTY_HASH = GetHashKey(EMPTY_PROPS)
 
-local function notify(src, msg, kind)
-    if src == 0 then print(msg) return end
-    Bridge.framework.notify(src, msg, kind)
-end
+local notify = Bridge.framework.notify
 
 local function clear(src)
     local ids = {}

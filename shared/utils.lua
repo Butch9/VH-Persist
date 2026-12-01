@@ -5,8 +5,6 @@ local config = require 'config'
 
 local U = {}
 
-U.isServer = IsDuplicityVersion()
-
 -------------------------------------------------------------------------------
 -- Logs
 -------------------------------------------------------------------------------
@@ -84,6 +82,31 @@ function U.toSigned32(h)
     h = h & 0xFFFFFFFF
     if h >= 0x80000000 then h = h - 0x100000000 end
     return h
+end
+
+-- Bits de la colonne flags (partagés serveur / client)
+U.FLAGS = {
+    LOCKED     = 1,
+    FROZEN     = 2,
+    INVINCIBLE = 4,
+    ENGINE     = 8,
+    STAFF      = 16,
+    DESTROYED  = 32,
+    TEST       = 64,
+    DEFORMED   = 128,
+}
+
+-- Statuts de verrouillage GTA (SetVehicleDoorsLocked / GetVehicleDoorLockStatus)
+U.LOCK_UNLOCKED, U.LOCK_LOCKED = 1, 2
+
+--- Le statut de verrouillage correspond-il à un véhicule fermé ? (0 = aucun, 1 = ouvert)
+function U.isLockedStatus(status)
+    return status ~= 0 and status ~= U.LOCK_UNLOCKED
+end
+
+--- Statut à appliquer pour un état verrouillé / ouvert.
+function U.lockStatus(locked)
+    return locked and U.LOCK_LOCKED or U.LOCK_UNLOCKED
 end
 
 function U.hasFlag(flags, bit)
