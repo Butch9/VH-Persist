@@ -1,0 +1,290 @@
+--[[
+    Store : état en mémoire (source de vérité pendant le runtime).
+
+    Record (métadonnées légères, toujours en RAM) :
+      id, vehicleId, citizenid, plate, model, hash, vtype,
+      x, y, z, h, cx, cy, ckey, bucket, flags, propsHash, lastInteraction
+    Runtime uniquement :
+      entity, netId, spawnState, applied, dirty, deformHash, ...
+
+    spawnState : 'data'       véhicule uniquement en données
+                 'queued'     dans la file de spawn
+                 'spawning'   création de l'entité en cours
+                 'applying'   entité créée, props en cours d'application
+                 'live'       entité en jeu, props appliquées
+                 'despawning' sauvegarde + suppression en cours
+                 'hold'       en attente d'une vérification (suppression externe…)
+
+    HeavyCache : props JSON + déformation, LRU. Les entrées des véhicules
+    sales ou en jeu sont épinglées (jamais évincées).
+]]
+local config = require 'config'
+local U = require 'shared.utils'
+
+local Store = {
+    records = {},     -- id -> rec
+    count = 0,
+    byPlate = {},     -- plate -> id
+    byVehicleId = {}, -- player_vehicles.id -> id
+    byEntity = {},    -- entity -> id (véhicules en jeu)
+    live = {},        -- id -> entity
+    liveCount = 0,
+    chunks = {},      -- bucket -> chunkKey -> { ids = {[id]=true}, count, version }
+    chunkVersion = 0, -- compteur global (signature rapide)
+}
+
+-- Bits de la colonne flags
+Store.F = {
+    LOCKED     = 1,
+    FROZEN     = 2,
+    INVINCIBLE = 4,
+    ENGINE     = 8,
+    STAFF      = 16,
+    DESTROYED  = 32,
+    TEST       = 64,
+    DEFORMED   = 128,
+}
+
+-- Bits « dirty »
+Store.D = {
+    META   = 1,
+    PROPS  = 2,
+    DEFORM = 4,
+}
+
+-------------------------------------------------------------------------------
+-- Index spatial
+-------------------------------------------------------------------------------
+local function getChunk(bucket, key, create)
+    local b = Store.chunks[bucket]
+    if not b then
+        if not create then return nil end
+        b = {}
+        Store.chunks[bucket] = b
+    end
+    local c = b[key]
+    if not c and create then
+        c = { ids = {}, count = 0, version = 0 }
+        b[key] = c
+    end
+    return c
+end
+Store.getChunk = getChunk
+
+local function bump(c)
+    c.version = c.version + 1
+    Store.chunkVersion = Store.chunkVersion + 1
+end
+
+local function indexChunk(rec)
+    local c = getChunk(rec.bucket, rec.ckey, true)
+    if not c.ids[rec.id] then
+        c.ids[rec.id] = true
+        c.count = c.count + 1
+    end
+    bump(c)
+end
+
+-- Les chunks vides sont conservés (quelques octets) pour que leur version
+-- reste monotone : la signature des joueurs repose dessus.
+local function unindexChunk(rec)
+    local c = getChunk(rec.bucket, rec.ckey, false)
+    if c and c.ids[rec.id] then
+        c.ids[rec.id] = nil
+        c.count = c.count - 1
+        bump(c)
+    end
+end
+
+--- Signale qu'un véhicule du chunk a changé d'état (ex. redevenu « data »).
+function Store.touch(rec)
+    local c = getChunk(rec.bucket, rec.ckey, false)
+    if c then bump(c) end
+end
+
+-------------------------------------------------------------------------------
+-- Records
+-------------------------------------------------------------------------------
+function Store.add(rec)
+    rec.cx, rec.cy = U.chunkOf(rec.x, rec.y)
+    rec.ckey = U.chunkKey(rec.cx, rec.cy)
+    rec.spawnState = rec.spawnState or 'data'
+    rec.dirty = rec.dirty or 0
+    rec.flags = rec.flags or 0
+    rec.bucket = rec.bucket or 0
+
+    if not Store.records[rec.id] then Store.count = Store.count + 1 end
+    Store.records[rec.id] = rec
+    Store.byPlate[rec.plate] = rec.id
+    if rec.vehicleId then Store.byVehicleId[rec.vehicleId] = rec.id end
+    indexChunk(rec)
+end
+
+function Store.get(id)
+    return Store.records[id]
+end
+
+function Store.getByEntity(entity)
+    local id = Store.byEntity[entity]
+    return id and Store.records[id] or nil
+end
+
+function Store.getByPlate(plate)
+    local id = Store.byPlate[plate]
+    return id and Store.records[id] or nil
+end
+
+function Store.getByVehicleId(vehicleId)
+    local id = Store.byVehicleId[vehicleId]
+    return id and Store.records[id] or nil
+end
+
+--- Met à jour position/bucket ; ré-indexe si le chunk change. Renvoie la distance parcourue (2D).
+function Store.setPosition(rec, x, y, z, h, bucket)
+    local moved = math.sqrt(U.dist2(rec.x, rec.y, x, y))
+    bucket = bucket or rec.bucket
+    local cx, cy = U.chunkOf(x, y)
+    if cx ~= rec.cx or cy ~= rec.cy or bucket ~= rec.bucket then
+        unindexChunk(rec)
+        rec.cx, rec.cy, rec.ckey, rec.bucket = cx, cy, U.chunkKey(cx, cy), bucket
+        rec.x, rec.y, rec.z, rec.h = x, y, z, h
+        indexChunk(rec)
+    else
+        rec.x, rec.y, rec.z, rec.h = x, y, z, h
+    end
+    return moved
+end
+
+--- Recalcule les chunks (ex. taille de chunk modifiée) : renvoie true si changé.
+function Store.recomputeChunk(rec)
+    local cx, cy = U.chunkOf(rec.x, rec.y)
+    if cx == rec.cx and cy == rec.cy then return false end
+    unindexChunk(rec)
+    rec.cx, rec.cy, rec.ckey = cx, cy, U.chunkKey(cx, cy)
+    indexChunk(rec)
+    return true
+end
+
+function Store.setLive(rec, entity)
+    if rec.entity and rec.entity ~= entity then
+        Store.byEntity[rec.entity] = nil
+    end
+    if not Store.live[rec.id] then Store.liveCount = Store.liveCount + 1 end
+    rec.entity = entity
+    Store.live[rec.id] = entity
+    Store.byEntity[entity] = rec.id
+end
+
+function Store.clearLive(rec)
+    if rec.entity then Store.byEntity[rec.entity] = nil end
+    if Store.live[rec.id] then
+        Store.live[rec.id] = nil
+        Store.liveCount = Store.liveCount - 1
+    end
+    rec.entity, rec.netId, rec.applied, rec.applyToken, rec.applyOwner = nil, nil, nil, nil, nil
+end
+
+function Store.remove(id)
+    local rec = Store.records[id]
+    if not rec then return nil end
+    Store.clearLive(rec)
+    unindexChunk(rec)
+    Store.records[id] = nil
+    Store.count = Store.count - 1
+    if Store.byPlate[rec.plate] == id then Store.byPlate[rec.plate] = nil end
+    if rec.vehicleId and Store.byVehicleId[rec.vehicleId] == id then Store.byVehicleId[rec.vehicleId] = nil end
+    Store.dropHeavy(id)
+    rec.removed = true
+    return rec
+end
+
+--- Change la plaque indexée d'un record.
+function Store.setPlate(rec, plate)
+    if Store.byPlate[rec.plate] == rec.id then Store.byPlate[rec.plate] = nil end
+    rec.plate = plate
+    Store.byPlate[plate] = rec.id
+end
+
+-------------------------------------------------------------------------------
+-- HeavyCache (LRU, liste doublement chaînée)
+-------------------------------------------------------------------------------
+local heavy = { map = {}, size = 0, head = nil, tail = nil, hits = 0, misses = 0 }
+Store.heavyStats = heavy
+
+local function unlink(node)
+    if node.prev then node.prev.next = node.next else heavy.head = node.next end
+    if node.next then node.next.prev = node.prev else heavy.tail = node.prev end
+    node.prev, node.next = nil, nil
+end
+
+local function pushFront(node)
+    node.next = heavy.head
+    node.prev = nil
+    if heavy.head then heavy.head.prev = node end
+    heavy.head = node
+    if not heavy.tail then heavy.tail = node end
+end
+
+local function isPinned(id)
+    local rec = Store.records[id]
+    if not rec then return false end
+    return rec.dirty ~= 0 or rec.spawnState ~= 'data'
+end
+
+local function evict()
+    local max = config.Cache.heavyMax
+    local node = heavy.tail
+    local scanned = 0
+    while heavy.size > max and node and scanned < 64 do
+        local prev = node.prev
+        if not isPinned(node.id) then
+            unlink(node)
+            heavy.map[node.id] = nil
+            heavy.size = heavy.size - 1
+        end
+        node = prev
+        scanned = scanned + 1
+    end
+end
+
+--- Renvoie les données lourdes en cache (et les marque récemment utilisées).
+function Store.getHeavy(id)
+    local node = heavy.map[id]
+    if not node then
+        heavy.misses = heavy.misses + 1
+        return nil
+    end
+    heavy.hits = heavy.hits + 1
+    if heavy.head ~= node then
+        unlink(node)
+        pushFront(node)
+    end
+    return node.data
+end
+
+function Store.putHeavy(id, data)
+    local node = heavy.map[id]
+    if node then
+        node.data = data
+        if heavy.head ~= node then
+            unlink(node)
+            pushFront(node)
+        end
+        return
+    end
+    node = { id = id, data = data }
+    heavy.map[id] = node
+    heavy.size = heavy.size + 1
+    pushFront(node)
+    if heavy.size > config.Cache.heavyMax then evict() end
+end
+
+function Store.dropHeavy(id)
+    local node = heavy.map[id]
+    if not node then return end
+    unlink(node)
+    heavy.map[id] = nil
+    heavy.size = heavy.size - 1
+end
+
+return Store

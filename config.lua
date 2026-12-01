@@ -1,0 +1,141 @@
+--[[
+    qbx_persistence — configuration
+    ================================
+    Ce fichier est PARTAGÉ (serveur + client) : n'y mettez aucun secret.
+    Le webhook Discord se règle via une convar serveur (voir section Logs).
+
+    Toutes les distances sont en mètres, les durées en millisecondes
+    sauf mention contraire (« s » = secondes, « j » = jours).
+]]
+
+return {
+    -- Logs de debug détaillés (console serveur + F8 client). À couper en production.
+    Debug = false,
+
+    -- Langue : 'fr', 'en', ou 'auto' (= convar ox:locale, FR si absente).
+    Locale = 'fr',
+
+    ---------------------------------------------------------------------------
+    -- Adaptateurs (dossier bridge/). Changer une ressource externe = changer
+    -- le nom ici (et, si besoin, écrire un adaptateur dans bridge/<catégorie>/).
+    ---------------------------------------------------------------------------
+    Bridge = {
+        framework = 'qbx',             -- qbx
+        garage    = 'qbx_garages',     -- qbx_garages | none
+        keys      = 'qbx_vehiclekeys', -- qbx_vehiclekeys | none
+        fuel      = 'ox_fuel',         -- ox_fuel | native (natif GTA)
+        mileage   = 'none',            -- none (adaptateur vide, à écrire si besoin)
+        logs      = 'ox_lib',          -- ox_lib (lib.logger + webhook) | none (console)
+    },
+
+    ---------------------------------------------------------------------------
+    -- Table des véhicules joueurs (qbx_vehicles). À VÉRIFIER sur votre serveur.
+    ---------------------------------------------------------------------------
+    Garage = {
+        table = 'player_vehicles',
+        columns = {
+            id         = 'id',
+            citizenid  = 'citizenid',
+            plate      = 'plate',
+            model      = 'vehicle',     -- nom du modèle (ex. 'sultan')
+            state      = 'state',
+            garage     = 'garage',
+            depotPrice = 'depotprice',
+        },
+        -- Valeurs de la colonne state (enum VehicleState de qbx_garages).
+        states = { out = 0, garaged = 1, impounded = 2 },
+        -- Nom du garage « fourrière » utilisé lors d'un envoi en fourrière.
+        impoundGarage = 'impoundlot',
+        -- Durée de cache de l'état garage d'un véhicule (s). Les vérifications
+        -- critiques (anti-dupe) forcent toujours une lecture fraîche.
+        stateCacheTtl = 30,
+    },
+
+    Keys = {
+        -- Donner les clés au propriétaire (s'il est connecté) quand son véhicule
+        -- réapparaît. À VÉRIFIER selon votre version de qbx_vehiclekeys.
+        giveToOwnerOnSpawn = false,
+    },
+
+    Database = {
+        -- Crée les tables au démarrage si elles n'existent pas (lit sql/install.sql).
+        autoInstall = true,
+    },
+
+    ---------------------------------------------------------------------------
+    -- Découpage spatial
+    ---------------------------------------------------------------------------
+    Chunks = {
+        -- Taille d'un chunk (carré). Doit être >= Streaming.despawnRadius pour
+        -- que seuls les 8 chunks voisins soient examinés.
+        size = 250.0,
+    },
+
+    ---------------------------------------------------------------------------
+    -- Streaming par proximité
+    ---------------------------------------------------------------------------
+    Streaming = {
+        tickInterval       = 1500,  -- lecture des positions joueurs (1000–2000 conseillé)
+        spawnRadius        = 150.0, -- un véhicule apparaît si un joueur est plus près que ça
+        despawnRadius      = 200.0, -- …et disparaît si plus aucun joueur n'est plus près que ça (hystérésis)
+        moveThreshold      = 8.0,   -- un joueur qui a bougé de moins que ça n'est pas ré-évalué
+        forceEvalEvery     = 10,    -- ré-évaluation forcée tous les N ticks (filet de sécurité)
+        queueInterval      = 100,   -- fréquence de traitement de la file de spawn
+        spawnBudget        = 4,     -- spawns max par passage de la file
+        maxInflight        = 8,     -- spawns simultanés en cours (attente d'application)
+        maxSpawned         = 350,   -- plafond global d'entités persistées en jeu
+        maxPerPlayer       = 80,    -- plafond autour d'un même joueur (les plus proches d'abord)
+        ownerWaitTimeout   = 5000,  -- attente d'un propriétaire réseau après création
+        applyTimeout       = 6000,  -- attente de l'acquittement d'application des props
+        applyRetries       = 3,     -- essais avant abandon (despawn + nouvel essai plus tard)
+        retryDelay         = 15000, -- délai avant de retenter un spawn échoué
+        collisionTimeout   = 8000,  -- (client) attente du chargement de la collision du sol
+    },
+
+    ---------------------------------------------------------------------------
+    -- Sauvegarde
+    ---------------------------------------------------------------------------
+    Save = {
+        -- Rendre persistant automatiquement un véhicule possédé (player_vehicles,
+        -- état « sorti ») quand son conducteur en descend.
+        autoPersistOwned  = true,
+        snapshotTimeout   = 2500,  -- attente d'un snapshot demandé à un client
+        restoreEngineState = false, -- rallumer le moteur au respawn s'il tournait
+    },
+
+    Cache = {
+        heavyMax = 512, -- nb max de jeux de props/déformation gardés en RAM (LRU)
+    },
+
+    ---------------------------------------------------------------------------
+    -- Sécurité
+    ---------------------------------------------------------------------------
+    Security = {
+        maxReportDistance = 60.0, -- distance max joueur ↔ véhicule pour accepter un rapport
+        candidateCooldown = 60,   -- (s) cache négatif des plaques non possédées
+    },
+
+    ---------------------------------------------------------------------------
+    -- Permissions et commandes
+    ---------------------------------------------------------------------------
+    Permissions = {
+        -- Groupe ACE autorisé à utiliser les commandes staff.
+        -- La ressource ajoute l'ACE « qbx_persistence.staff » à ce groupe.
+        group = 'group.admin',
+    },
+
+    Commands = {
+        persist   = 'persist',
+        unpersist = 'unpersist',
+    },
+
+    ---------------------------------------------------------------------------
+    -- Logs
+    ---------------------------------------------------------------------------
+    Logs = {
+        -- Webhook Discord : dans server.cfg, `set qbx_persistence_webhook "https://..."`
+        -- (utiliser `set`, PAS `setr`, pour qu'il ne soit pas envoyé aux clients).
+        webhookConvar = 'qbx_persistence_webhook',
+        console = true, -- recopier les logs staff/sécurité dans la console serveur
+    },
+}

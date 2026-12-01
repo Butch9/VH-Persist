@@ -1,0 +1,16 @@
+{
+    "cmd_persist_help": "Rendre persistant le véhicule actuel",
+    "cmd_unpersist_help": "Retirer la persistance du véhicule actuel",
+    "not_in_vehicle": "Vous n'êtes pas dans un véhicule.",
+    "not_persistent": "Ce véhicule n'est pas persistant.",
+    "persist_ok": "Véhicule rendu persistant (id %s).",
+    "persist_fail": "Impossible de rendre ce véhicule persistant : %s",
+    "unpersist_ok": "Persistance retirée (id %s).",
+    "err_invalid_entity": "véhicule invalide",
+    "err_already_persistent": "déjà persistant",
+    "err_invalid_plate": "plaque invalide",
+    "err_busy": "opération déjà en cours",
+    "err_plate_conflict": "un autre véhicule avec cette plaque est déjà en jeu",
+    "err_db_error": "erreur de base de données",
+    "err_error": "erreur interne (voir la console serveur)"
+}

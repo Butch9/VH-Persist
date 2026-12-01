@@ -1,0 +1,221 @@
+--[[
+    Spawner : création/suppression des entités persistées (exclusivement serveur).
+
+    Spawn :
+      1. CreateVehicleServerSetter + orphan mode KeepEntity + bucket + plaque
+      2. gel temporaire (évite la chute si la collision n'est pas chargée)
+      3. attente d'un propriétaire réseau, envoi CIBLÉ des props à ce seul client
+      4. le client applique puis acquitte (jeton) → dégel, état 'live'
+]]
+local config = require 'config'
+local U = require 'shared.utils'
+local Store = require 'server.store'
+local Bridge = require 'bridge.server'
+local Saver = require 'server.saver'
+
+local F = Store.F
+local cfg = config.Streaming
+
+local Spawner = { inflight = 0, stats = { spawned = 0, failed = 0, despawned = 0 } }
+
+-- Valeurs de SetEntityOrphanMode : 0 = DeleteWhenNotRelevant, 1 = DeleteOnOwnerDisconnect, 2 = KeepEntity
+local ORPHAN_KEEP = 2
+local ORPHAN_DEFAULT = 0
+
+local function getOwner(entity)
+    local owner = NetworkGetEntityOwner(entity)
+    -- À VÉRIFIER : valeur renvoyée quand l'entité n'a pas de propriétaire (-1 ou 0) ; les deux sont gérées.
+    if owner and owner > 0 then return owner end
+    return nil
+end
+Spawner.getOwner = getOwner
+
+local function waitOwner(entity, timeout)
+    local deadline = GetGameTimer() + timeout
+    while GetGameTimer() < deadline do
+        if not DoesEntityExist(entity) then return nil end
+        local owner = getOwner(entity)
+        if owner then return owner end
+        Wait(100)
+    end
+    return nil
+end
+
+local function decodeFuel(heavy)
+    if not heavy.props then return nil end
+    local ok, data = pcall(json.decode, heavy.props)
+    if ok and type(data) == 'table' and type(data.p) == 'table' then
+        return tonumber(data.p.fuelLevel)
+    end
+    return nil
+end
+
+--- Applique la protection d'orphan mode (l'entité n'est pas supprimée par le moteur).
+function Spawner.protect(entity)
+    SetEntityOrphanMode(entity, ORPHAN_KEEP)
+end
+
+function Spawner.unprotect(entity)
+    SetEntityOrphanMode(entity, ORPHAN_DEFAULT)
+end
+
+--- Supprime l'entité sans sauvegarde (échec d'application, purge…).
+function Spawner.removeEntity(rec)
+    local entity = rec.entity
+    Store.clearLive(rec)
+    if entity and DoesEntityExist(entity) then DeleteEntity(entity) end
+    if not rec.removed then
+        rec.spawnState = 'data'
+        Store.touch(rec)
+    end
+end
+
+--- Boucle d'application : envoie les props au propriétaire et attend l'acquittement.
+local function applyLoop(rec, entity, heavy)
+    local netId = NetworkGetNetworkIdFromEntity(entity)
+    rec.netId = netId
+
+    for attempt = 1, cfg.applyRetries do
+        local owner = waitOwner(entity, cfg.ownerWaitTimeout)
+        if rec.entity ~= entity or rec.removed then return end
+        if owner then
+            local token = math.random(1, 0x7FFFFFFF)
+            rec.applyToken, rec.applyOwner = token, owner
+            TriggerClientEvent('qbx_persistence:client:apply', owner, netId, token, heavy.props, heavy.deform, rec.flags)
+            U.debug('apply %s -> joueur %s (essai %d)', rec.id, owner, attempt)
+
+            local deadline = GetGameTimer() + cfg.applyTimeout
+            while rec.applyToken == token and GetGameTimer() < deadline do Wait(100) end
+            if rec.entity ~= entity or rec.removed then return end
+            if rec.applied then return end
+        end
+    end
+
+    -- Échec : on retire l'entité (évite un véhicule « nu » visible) et on retentera plus tard
+    Spawner.stats.failed = Spawner.stats.failed + 1
+    U.debug('apply %s : échec, nouvel essai dans %d ms', rec.id, cfg.retryDelay)
+    rec.retryAt = GetGameTimer() + cfg.retryDelay
+    Spawner.removeEntity(rec)
+end
+
+--- Acquittement client (déjà validé par le handler réseau).
+--- correction = { x, y, z, h } si le client a dû repositionner le véhicule.
+function Spawner.onApplied(rec, entity, correction)
+    rec.applyToken, rec.applyOwner = nil, nil
+    rec.applied = true
+    rec.spawnState = 'live'
+    if not U.hasFlag(rec.flags, F.FROZEN) then FreezeEntityPosition(entity, false) end
+    if correction then
+        Store.setPosition(rec, correction.x, correction.y, correction.z, correction.h, rec.bucket)
+        Saver.markDirty(rec, Store.D.META)
+    end
+    Entity(entity).state:set('qbxp:ready', true, true)
+    Spawner.stats.spawned = Spawner.stats.spawned + 1
+end
+
+--- Crée l'entité d'un record. Doit être appelé depuis un thread (bloquant).
+function Spawner.spawn(rec)
+    if rec.removed then return false end
+    if rec.entity and DoesEntityExist(rec.entity) then return true end
+
+    rec.spawnState = 'spawning'
+    local heavy = Saver.ensureHeavy(rec)
+    if rec.removed or rec.spawnState ~= 'spawning' then return false end
+
+    local entity = CreateVehicleServerSetter(rec.hash, rec.vtype, rec.x, rec.y, rec.z, rec.h)
+    if not entity or entity == 0 then
+        U.warn('CreateVehicleServerSetter a échoué pour le véhicule %s (modèle %s, type %s)', rec.id, rec.model, rec.vtype)
+        rec.spawnState = 'data'
+        rec.retryAt = GetGameTimer() + cfg.retryDelay * 4
+        return false
+    end
+
+    local deadline = GetGameTimer() + 2000
+    while not DoesEntityExist(entity) do
+        if GetGameTimer() > deadline then
+            rec.spawnState = 'data'
+            rec.retryAt = GetGameTimer() + cfg.retryDelay
+            return false
+        end
+        Wait(0)
+    end
+
+    Spawner.protect(entity)
+    if rec.bucket ~= 0 then SetEntityRoutingBucket(entity, rec.bucket) end
+    SetVehicleNumberPlateText(entity, rec.plate)
+    SetVehicleDoorsLocked(entity, U.hasFlag(rec.flags, F.LOCKED) and 2 or 1)
+    FreezeEntityPosition(entity, true) -- dégelé à l'acquittement (sauf flag FROZEN)
+
+    local state = Entity(entity).state
+    state:set('persistentId', rec.id, true)
+    if U.hasFlag(rec.flags, F.INVINCIBLE) then state:set('qbxp:inv', true, true) end
+
+    Store.setLive(rec, entity)
+    rec.spawnState = 'applying'
+    rec.applied = false
+
+    Bridge.fuel.onSpawn(entity, decodeFuel(heavy))
+    Bridge.keys.onSpawn(entity, rec)
+
+    CreateThread(function() applyLoop(rec, entity, heavy) end)
+    return true
+end
+
+--- Sauvegarde puis supprime l'entité (éloignement). Bloquant.
+function Spawner.despawn(rec)
+    local entity = rec.entity
+    if not entity then return end
+    rec.spawnState = 'despawning'
+    if DoesEntityExist(entity) then
+        Saver.captureLive(rec, true)
+        if rec.removed then return end
+        if rec.propsHash == 0 and rec.entity == entity and DoesEntityExist(entity) then
+            -- props jamais reçues (ex. persistance toute récente) : on garde l'entité
+            -- plutôt que de la faire réapparaître « nue » plus tard
+            rec.spawnState = 'live'
+            return
+        end
+        if rec.entity == entity then
+            Store.clearLive(rec)
+            DeleteEntity(entity)
+        end
+    else
+        Store.clearLive(rec)
+    end
+    rec.spawnState = 'data'
+    Store.touch(rec)
+    Spawner.stats.despawned = Spawner.stats.despawned + 1
+end
+
+--- Au démarrage : ré-adopte les entités déjà en jeu (restart de la ressource seule).
+function Spawner.adoptExisting()
+    local vehicles = GetAllVehicles()
+    local adopted, purged = 0, 0
+    for i = 1, #vehicles do
+        local entity = vehicles[i]
+        local id = Entity(entity).state.persistentId
+        if id then
+            local rec = Store.get(id)
+            if rec and not (rec.entity and DoesEntityExist(rec.entity)) then
+                Store.setLive(rec, entity)
+                rec.netId = NetworkGetNetworkIdFromEntity(entity)
+                rec.spawnState = 'live'
+                rec.applied = true
+                Spawner.protect(entity)
+                adopted = adopted + 1
+            elseif rec then
+                DeleteEntity(entity) -- doublon
+                purged = purged + 1
+            else
+                -- persistance supprimée entre-temps : redevient un véhicule normal
+                Entity(entity).state:set('persistentId', nil, true)
+                Spawner.unprotect(entity)
+            end
+        end
+    end
+    if adopted > 0 or purged > 0 then
+        U.info('%d véhicule(s) ré-adopté(s), %d doublon(s) supprimé(s)', adopted, purged)
+    end
+end
+
+return Spawner

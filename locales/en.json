@@ -1,0 +1,16 @@
+{
+    "cmd_persist_help": "Make the current vehicle persistent",
+    "cmd_unpersist_help": "Remove persistence from the current vehicle",
+    "not_in_vehicle": "You are not in a vehicle.",
+    "not_persistent": "This vehicle is not persistent.",
+    "persist_ok": "Vehicle is now persistent (id %s).",
+    "persist_fail": "Unable to make this vehicle persistent: %s",
+    "unpersist_ok": "Persistence removed (id %s).",
+    "err_invalid_entity": "invalid vehicle",
+    "err_already_persistent": "already persistent",
+    "err_invalid_plate": "invalid plate",
+    "err_busy": "operation already in progress",
+    "err_plate_conflict": "another vehicle with this plate is already in the world",
+    "err_db_error": "database error",
+    "err_error": "internal error (see server console)"
+}
