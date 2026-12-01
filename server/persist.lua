@@ -112,7 +112,7 @@ function Persist.register(entity, opts)
         end
         Store.setLive(rec, entity)
         rec.netId = NetworkGetNetworkIdFromEntity(entity)
-        rec.spawnState = 'live'
+        Store.setState(rec, 'live')
         rec.applied = true
         rec.activeSinceSnap = true
         Spawner.protect(entity)
@@ -170,7 +170,7 @@ end
 -------------------------------------------------------------------------------
 function Persist.onExternalRemoval(rec)
     Store.clearLive(rec)
-    rec.spawnState = 'hold' -- ne pas respawn avant la vérification
+    Store.setState(rec, 'hold') -- ne pas respawn avant la vérification
     -- délai : laisse le temps à qbx_garages / la fourrière d'écrire en base
     SetTimeout(config.Policies.externalCheckDelay * 1000, function()
         if rec.removed then return end
@@ -188,7 +188,7 @@ function Persist.onExternalRemoval(rec)
             Persist.unregister(rec.id, 'external-delete')
             return
         end
-        rec.spawnState = 'data'
+        Store.setState(rec, 'data')
         Store.touch(rec)
         U.debug('véhicule %s supprimé hors ressource : réapparition prévue', rec.id)
     end)

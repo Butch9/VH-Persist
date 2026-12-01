@@ -129,7 +129,7 @@ end
 
 local function enqueue(rec, d2, src)
     seqCounter = seqCounter + 1
-    rec.spawnState = 'queued'
+    Store.setState(rec, 'queued')
     rec.queueSeq = seqCounter
     hpush(d2, rec.id, seqCounter, src)
     if hsize > Streamer.stats.queuePeak then Streamer.stats.queuePeak = hsize end
@@ -299,47 +299,83 @@ local function evalPlayer(p, now)
     local K = (cfg.maxSpawnsPerPlayerPerSecond or 12) * 2
     local bestD, bestR, nBest, nCand = {}, {}, 0, 0
 
+    -- 1) chunks atteignables (rectangle à portée du rayon de spawn) et borne haute
+    --    des véhicules déjà en jeu / réservés, sans parcourir les véhicules
     local px, py = p.x, p.y
+    local reach, reachX, reachY, nReach, upper = {}, {}, {}, 0, 0
     for dx = -spawnRing, spawnRing do
         for dy = -spawnRing, spawnRing do
-            local cx, cy = p.cx + dx, p.cy + dy
             local c = b[p.ckey + dx * 65536 + dy]
-            -- chunk ignoré si son rectangle est entièrement hors du rayon de spawn
             if c and c.count > 0 then
-                local x0, y0 = cx * chunkSize, cy * chunkSize
+                local x0, y0 = (p.cx + dx) * chunkSize, (p.cy + dy) * chunkSize
                 local ex = px < x0 and x0 - px or (px > x0 + chunkSize and px - x0 - chunkSize or 0)
                 local ey = py < y0 and y0 - py or (py > y0 + chunkSize and py - y0 - chunkSize or 0)
-                if ex * ex + ey * ey > spawnR2 then c = nil end
+                if ex * ex + ey * ey <= spawnR2 then
+                    nReach = nReach + 1
+                    reach[nReach], reachX[nReach], reachY[nReach] = c, x0, y0
+                    upper = upper + c.nonData
+                end
             end
-            if c and c.count > 0 then
-                for id in pairs(c.ids) do
-                    local rec = records[id]
-                    if rec then
-                        local ddx, ddy = px - rec.x, py - rec.y
-                        local d2 = ddx * ddx + ddy * ddy
-                        if d2 <= spawnR2 then
-                            local st = rec.spawnState
-                            if st == 'data' then
-                                if not rec.retryAt or rec.retryAt <= now then
-                                    nCand = nCand + 1
-                                    if nBest < K or d2 < bestD[nBest] then
-                                        local i = nBest < K and nBest + 1 or nBest
-                                        nBest = i
-                                        while i > 1 and bestD[i - 1] > d2 do
-                                            bestD[i], bestR[i] = bestD[i - 1], bestR[i - 1]
-                                            i = i - 1
-                                        end
-                                        bestD[i], bestR[i] = d2, rec
+        end
+    end
+
+    -- 2) Évaluation incrémentale : si même la borne haute ne peut pas atteindre le
+    --    plafond par joueur, inutile de compter exactement les véhicules en jeu :
+    --    on ne parcourt QUE les véhicules « en données ». Sinon (zone très dense),
+    --    parcours complet pour un comptage exact.
+    local exact = upper + K > cfg.maxPerPlayer
+    if not exact then liveNear = upper end
+
+    local cellSz, perSide = Store.cellSize, Store.cellsPerSide
+    for ci = 1, nReach do
+        local c = reach[ci]
+        -- ensembles à parcourir : tout le chunk (comptage exact) ou seulement les
+        -- cellules de véhicules « en données » qui touchent le cercle de spawn
+        local sets, nSets = nil, 0
+        if exact then
+            sets, nSets = { c.ids }, 1
+        elseif c.dataCount > 0 then
+            sets = {}
+            local x0, y0 = reachX[ci], reachY[ci]
+            for k, set in pairs(c.cells) do
+                local lx, ly = k // perSide, k % perSide
+                local cx0, cy0 = x0 + lx * cellSz, y0 + ly * cellSz
+                local ex = px < cx0 and cx0 - px or (px > cx0 + cellSz and px - cx0 - cellSz or 0)
+                local ey = py < cy0 and cy0 - py or (py > cy0 + cellSz and py - cy0 - cellSz or 0)
+                if ex * ex + ey * ey <= spawnR2 then
+                    nSets = nSets + 1
+                    sets[nSets] = set
+                end
+            end
+        end
+        for si = 1, nSets do
+            for id in pairs(sets[si]) do
+                local rec = records[id]
+                if rec then
+                    local ddx, ddy = px - rec.x, py - rec.y
+                    local d2 = ddx * ddx + ddy * ddy
+                    if d2 <= spawnR2 then
+                        local st = rec.spawnState
+                        if st == 'data' then
+                            if not rec.retryAt or rec.retryAt <= now then
+                                nCand = nCand + 1
+                                if nBest < K or d2 < bestD[nBest] then
+                                    local i = nBest < K and nBest + 1 or nBest
+                                    nBest = i
+                                    while i > 1 and bestD[i - 1] > d2 do
+                                        bestD[i], bestR[i] = bestD[i - 1], bestR[i - 1]
+                                        i = i - 1
                                     end
-                                elseif not p.retryAt or rec.retryAt < p.retryAt then
-                                    -- ré-évaluer ce joueur quand le délai de réessai sera écoulé
-                                    p.retryAt = rec.retryAt
+                                    bestD[i], bestR[i] = d2, rec
                                 end
-                            else
-                                -- en jeu, en cours, ou en attente de vérification ('hold') :
-                                -- la place reste réservée
-                                liveNear = liveNear + 1
+                            elseif not p.retryAt or rec.retryAt < p.retryAt then
+                                -- ré-évaluer ce joueur quand le délai de réessai sera écoulé
+                                p.retryAt = rec.retryAt
                             end
+                        elseif exact then
+                            -- en jeu, en cours, ou en attente de vérification ('hold') :
+                            -- la place reste réservée
+                            liveNear = liveNear + 1
                         end
                     end
                 end
@@ -499,7 +535,7 @@ local function preSpawnChecks(rec)
         else
             Bridge.logs.log(0, 'anti-dupe', ('véhicule staff %s : plaque %s déjà utilisée en jeu, spawn reporté'):format(rec.id, rec.plate))
             rec.retryAt = GetGameTimer() + 60000
-            rec.spawnState = 'data'
+            Store.setState(rec, 'data')
         end
         return false
     end
@@ -514,7 +550,7 @@ local function worker(rec)
     local ok, err = pcall(function()
         if not preSpawnChecks(rec) then
             if not rec.removed and rec.spawnState == 'spawning' then
-                rec.spawnState = 'data'
+                Store.setState(rec, 'data')
             end
             return
         end
@@ -524,7 +560,7 @@ local function worker(rec)
     if not ok then
         U.warn('spawn du véhicule %s : %s', rec.id, tostring(err))
         if not rec.removed and (rec.spawnState == 'spawning' or rec.spawnState == 'queued') then
-            rec.spawnState = 'data'
+            Store.setState(rec, 'data')
             rec.retryAt = GetGameTimer() + cfg.retryDelay
         end
     end
@@ -559,10 +595,10 @@ local function processQueue()
                 perPlayer[src] = (perPlayer[src] or 0) + 1
                 budget = budget - 1
                 inflight = inflight + 1
-                rec.spawnState = 'spawning'
+                Store.setState(rec, 'spawning')
                 CreateThread(function() worker(rec) end)
             else
-                rec.spawnState = 'data' -- le joueur est reparti
+                Store.setState(rec, 'data') -- le joueur est reparti
             end
         end
     end
@@ -735,7 +771,7 @@ local function maintainOne(rec, entity, tickNo, now, scheduled)
             check = nearestPlayerD2(rec.x, rec.y, rec.bucket, despawnRing) > despawnR2
         end
         if not near or check then
-            rec.spawnState = 'despawning'
+            Store.setState(rec, 'despawning')
             CreateThread(function() Spawner.despawn(rec) end)
         end
     end

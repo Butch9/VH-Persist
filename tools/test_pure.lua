@@ -62,6 +62,23 @@ check('chunk move in', Store.getChunk(0, U.chunkKey(1, 0)).count == 1)
 Store.remove(2)
 check('remove', Store.count == 1 and c.count == 0 and Store.byPlate.P2 == nil)
 
+-- Compteurs par chunk : en données / en jeu (évaluation incrémentale)
+local cr = { id = 50, plate = 'CNT', x = 1000, y = 1000, z = 0, h = 0, hash = 1, model = 'm', vtype = 'automobile' }
+Store.add(cr)
+local cc = Store.getChunk(0, cr.ckey)
+check('compteurs : ajout en données', cc.dataCount == 1 and cc.nonData == 0 and cc.data[50])
+Store.setState(cr, 'queued')
+check('compteurs : passage en file', cc.dataCount == 0 and cc.nonData == 1 and not cc.data[50])
+Store.setState(cr, 'live')
+check('compteurs : en jeu (inchangé)', cc.dataCount == 0 and cc.nonData == 1)
+Store.setPosition(cr, 1300, 1000, 0, 0, 0)
+local cc2 = Store.getChunk(0, cr.ckey)
+check('compteurs : déplacement de chunk', cc.nonData == 0 and cc2.nonData == 1 and cc2.dataCount == 0)
+Store.setState(cr, 'data')
+check('compteurs : retour en données', cc2.dataCount == 1 and cc2.nonData == 0)
+Store.remove(50)
+check('compteurs : suppression', cc2.dataCount == 0 and cc2.nonData == 0 and cc2.count == 0)
+
 -- LRU : éviction et épinglage
 for i = 10, 14 do Store.add(rec(i, 0, 0)) end
 Store.get(10).dirty = 1 -- épinglé

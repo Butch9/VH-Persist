@@ -70,12 +70,46 @@ local function getChunk(bucket, key, create)
     end
     local c = b[key]
     if not c and create then
-        c = { ids = {}, count = 0, version = 0 }
+        -- data / dataCount : véhicules « en données » (candidats au spawn) ;
+        -- nonData : véhicules en jeu, en file, en cours ou en attente (places réservées)
+        c = { ids = {}, count = 0, version = 0, data = {}, dataCount = 0, nonData = 0, cells = {} }
         b[key] = c
     end
     return c
 end
 Store.getChunk = getChunk
+
+-- Grille fine à l'intérieur d'un chunk (véhicules « en données » seulement) :
+-- l'évaluation d'un joueur ne parcourt que les cellules qui touchent son cercle de spawn.
+local chunkSize = config.Chunks.size
+local cellSize = config.Chunks.cellSize or 50.0
+local cellsPerSide = math.max(1, math.ceil(chunkSize / cellSize))
+Store.cellSize, Store.cellsPerSide = chunkSize / cellsPerSide, cellsPerSide
+
+local function cellOf(rec)
+    local lx = math.floor((rec.x - rec.cx * chunkSize) / Store.cellSize)
+    local ly = math.floor((rec.y - rec.cy * chunkSize) / Store.cellSize)
+    if lx < 0 then lx = 0 elseif lx >= cellsPerSide then lx = cellsPerSide - 1 end
+    if ly < 0 then ly = 0 elseif ly >= cellsPerSide then ly = cellsPerSide - 1 end
+    return lx * cellsPerSide + ly
+end
+
+local function cellAdd(c, rec)
+    local k = cellOf(rec)
+    rec.cell = k
+    local set = c.cells[k]
+    if not set then set = {} c.cells[k] = set end
+    set[rec.id] = true
+end
+
+local function cellRemove(c, rec)
+    local set = rec.cell and c.cells[rec.cell]
+    if set then
+        set[rec.id] = nil
+        if next(set) == nil then c.cells[rec.cell] = nil end
+    end
+    rec.cell = nil
+end
 
 local function bump(c)
     c.version = c.version + 1
@@ -87,6 +121,13 @@ local function indexChunk(rec)
     if not c.ids[rec.id] then
         c.ids[rec.id] = true
         c.count = c.count + 1
+        if rec.spawnState == 'data' then
+            c.data[rec.id] = true
+            c.dataCount = c.dataCount + 1
+            cellAdd(c, rec)
+        else
+            c.nonData = c.nonData + 1
+        end
     end
     bump(c)
 end
@@ -98,7 +139,37 @@ local function unindexChunk(rec)
     if c and c.ids[rec.id] then
         c.ids[rec.id] = nil
         c.count = c.count - 1
+        if c.data[rec.id] then
+            c.data[rec.id] = nil
+            c.dataCount = c.dataCount - 1
+            cellRemove(c, rec)
+        else
+            c.nonData = c.nonData - 1
+        end
         bump(c)
+    end
+end
+
+--- Change l'état de spawn d'un record en tenant à jour les compteurs du chunk.
+--- (Toute modification de rec.spawnState doit passer par ici.)
+function Store.setState(rec, state)
+    local old = rec.spawnState
+    rec.spawnState = state
+    if (old == 'data') == (state == 'data') or rec.removed or not rec.ckey then return end
+    local c = getChunk(rec.bucket, rec.ckey, false)
+    if not c or not c.ids[rec.id] then return end
+    if state == 'data' then
+        if not c.data[rec.id] then
+            c.data[rec.id] = true
+            c.dataCount = c.dataCount + 1
+            c.nonData = c.nonData - 1
+            cellAdd(c, rec)
+        end
+    elseif c.data[rec.id] then
+        c.data[rec.id] = nil
+        c.dataCount = c.dataCount - 1
+        c.nonData = c.nonData + 1
+        cellRemove(c, rec)
     end
 end
 
@@ -158,6 +229,13 @@ function Store.setPosition(rec, x, y, z, h, bucket)
         indexChunk(rec)
     else
         rec.x, rec.y, rec.z, rec.h = x, y, z, h
+        if rec.cell and rec.spawnState == 'data' then
+            local c = getChunk(rec.bucket, rec.ckey, false)
+            if c and cellOf(rec) ~= rec.cell then
+                cellRemove(c, rec)
+                cellAdd(c, rec)
+            end
+        end
     end
     return moved
 end

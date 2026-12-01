@@ -637,6 +637,38 @@ check('type de population inconnu : suivi (comportement sûr)', Streamer.tracked
 DeleteEntity(npc)
 DeleteEntity(scripted)
 
+-- 26. Invariant : compteurs par chunk (données / en jeu) cohérents avec l'état réel
+local bad = 0
+for bucket, chunks in pairs(Store.chunks) do
+    for key, c in pairs(chunks) do
+        local d, nd, n = 0, 0, 0
+        for id in pairs(c.ids) do
+            local rec = Store.records[id]
+            n = n + 1
+            if rec and rec.spawnState == 'data' then
+                d = d + 1
+                if not c.data[id] then bad = bad + 1 end
+            else
+                nd = nd + 1
+            end
+        end
+        local inData = 0
+        for _ in pairs(c.data) do inData = inData + 1 end
+        -- cellules : chaque véhicule « en données » dans exactement sa cellule
+        local inCells = 0
+        for k, set in pairs(c.cells) do
+            for id in pairs(set) do
+                inCells = inCells + 1
+                local rec = Store.records[id]
+                if not c.data[id] or not rec or rec.cell ~= k then bad = bad + 1 end
+            end
+        end
+        if inCells ~= c.dataCount then bad = bad + 1 end
+        if d ~= c.dataCount or nd ~= c.nonData or n ~= c.count or inData ~= c.dataCount then bad = bad + 1 end
+    end
+end
+check('compteurs et cellules par chunk cohérents après tous les scénarios', bad == 0, bad)
+
 print(('Streamer : dernier tick %.3f ms, max %.3f ms, file max %d'):format(
     Streamer.stats.lastTickMs, Streamer.stats.maxTickMs, Streamer.stats.queuePeak))
 print(('%d tests OK, %d échec(s)'):format(passed, failed))

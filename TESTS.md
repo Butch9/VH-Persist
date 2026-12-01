@@ -338,3 +338,9 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 - ▶ Sortir un véhicule perso du garage → ✔ toujours auto-persistant ; anti-dupe toujours actif (TESTS.md §3.5).
 - ▶ Si le compteur reste à 0 avec du trafic : le natif ne renvoie pas les types attendus → noter la valeur
   (`print(GetEntityPopulationType(veh))` côté serveur sur une voiture PNJ et une voiture de garage).
+
+### R.5 Évaluation incrémentale (joueurs en mouvement)
+- ▶ Rouler (> 25 m/s) à travers une zone `/ploadtest 400` puis dans une zone vide.
+- ✔ Les véhicules apparaissent toujours avant d'être à portée de vue (≈ 110–150 m), les plus proches d'abord.
+- ✔ `/pprofile` : « spawn » (moyenne par tick) nettement inférieur à « véhicules en jeu » hors zone dense.
+- ✔ Dans la zone de 400 : jamais plus de `maxPerPlayer` (80) véhicules autour de soi.

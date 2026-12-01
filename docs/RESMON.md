@@ -32,7 +32,7 @@ La colonne « Avant » est la version d'avant ce travail (commit `d639995` ; pou
 - **Client : objectif atteint.** Au repos, la ressource n'a aucune tâche active : `0.00` exact. Toutes les actions mesurées restent sous `0.02`.
 - **Serveur au repos :** en moyenne 0,003, donc `0.00` affiché. Avec 64 joueurs et 350 véhicules en jeu, une seconde isolée peut monter vers 0,01.
 - **Serveur, actions courantes** (parking, flush, rafale de sorties, restart) : dans la cible ou à sa limite.
-- **Stress (64 conducteurs en permanence dans des zones denses) :** hors cible. Le serveur doit créer et supprimer des centaines d'entités par seconde. Chaque spawn coûte environ 50 µs, et 0,02 ms par image ne laisse que 1,2 ms de CPU par seconde. On ne peut pas descendre plus bas sans faire apparaître les véhicules en retard. Le réglage pour arbitrer est `Streaming.spawnBudget` (voir plus bas).
+- **Stress (64 conducteurs en permanence dans des zones denses) :** hors cible. Environ 60 % du coût vient des créations et suppressions d'entités (≈ 15 spawns/s × 80 µs, toutes étapes comprises) et 35 % du tick du streamer, déjà réduit par l'évaluation incrémentale. Le serveur doit créer et supprimer des centaines d'entités par seconde. Chaque spawn coûte environ 50 µs, et 0,02 ms par image ne laisse que 1,2 ms de CPU par seconde. On ne peut pas descendre plus bas sans faire apparaître les véhicules en retard. Le réglage pour arbitrer est `Streaming.spawnBudget` (voir plus bas).
 - **Machine de test :** Xeon 2,1 GHz partagé. Un serveur ou un PC de jeu récent exécute le Lua environ deux fois plus vite, donc les valeurs réelles devraient être plus basses.
 
 ## Méthode
@@ -64,6 +64,7 @@ La colonne « Avant » est la version d'avant ce travail (commit `d639995` ; pou
 | Spawns illimités autour d'un joueur (40/s) | 8/s par joueur (`Streaming.maxSpawnsPerPlayerPerSecond`) : charge client lissée |
 | Flush de sauvegarde d'un bloc | Découpé (200 véhicules/s) |
 | Réapplications de déformation simultanées | Une à la fois |
+| Évaluation d'un joueur en mouvement : parcours de tous les véhicules des chunks à portée | Incrémentale : compteurs par chunk (véhicules en données / en jeu) ; seuls les véhicules « en données » des cellules de 50 m qui touchent le cercle de spawn sont parcourus ; comptage exact des véhicules en jeu seulement si le plafond par joueur peut être atteint. Phase « spawn » du tick : −35 % environ |
 | Plaques de tout le trafic PNJ suivies (2 lectures différées par véhicule créé) | Trafic ignoré via `GetEntityPopulationType` (`AntiDupe.ignorePopulationTypes`) : pire seconde 0,030 → 0,014 avec trafic dense |
 
 ## Contreparties (comportements volontairement plus lents)

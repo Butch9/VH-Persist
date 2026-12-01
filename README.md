@@ -95,7 +95,7 @@ Tout se règle dans **`config.lua`**, entièrement commenté en français. Ce fi
 | `Bridge` | adaptateur choisi par catégorie (framework, garage, clés, carburant, kilométrage, logs) |
 | `Garage` | table/colonnes de `player_vehicles`, valeurs de `state`, garage fourrière, cache d'état |
 | `Keys`, `Database` | remise des clés au respawn ; installation auto des tables |
-| `Chunks` | taille des chunks |
+| `Chunks` | taille des chunks, grille fine (cellules de 50 m) pour l'évaluation des joueurs en mouvement |
 | `Streaming` | rayons de spawn/despawn, intervalles, budgets, plafonds, timeouts |
 | `Save` | auto-persistance, intervalle de flush, déclencheurs client |
 | `Deformation` | grille d'échantillonnage, compression, réglages de réapplication |
@@ -347,8 +347,8 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Syntaxe | `luac5.4 -p` | tous les fichiers Lua |
 | Lint | `luacheck` + `.luacheckrc` | variables, portée ; chaque natif utilisé est listé après relecture, un natif inconnu ou mal orthographié déclenche un avertissement |
 | Cohérence | `tools/check.sh` | locales FR/EN identiques et complètes, events/callbacks émis ↔ enregistrés |
-| Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, empreinte rapide, index spatial, LRU (23 tests) |
-| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports (104 scénarios) |
+| Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, empreinte rapide, index spatial, compteurs par chunk, LRU (29 tests) |
+| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports (105 scénarios, dont la cohérence des compteurs par chunk) |
 | Client simulé | `tools/client_test.lua` | application des props, position (sous la map / eau / pont), déformation (format compatible avec le validateur serveur, réapplication), snapshots (sortie, moteur, dégâts, demande), menus, overlay, aucun thread au repos (49 tests) |
 | Resmon simulé | `tools/resmon_sim.lua` | coût CPU par image dans 13 scénarios serveur/client, comparé aux cibles (voir docs/RESMON.md). Lancé par `RESMON=1 ./tools/check.sh` (≈ 5 min) |
 | Fuzz | `tools/fuzz_test.lua [graine]` | JSON canonique (aller-retour, ordre des clés), assainissement des props et de la déformation sur des milliers d'entrées aléatoires et hostiles (5 graines) |

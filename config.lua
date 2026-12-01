@@ -69,6 +69,9 @@ return {
         -- Taille d'un chunk (carré). Doit être >= Streaming.despawnRadius pour
         -- que seuls les 8 chunks voisins soient examinés.
         size = 250.0,
+        -- Grille fine (m) à l'intérieur d'un chunk, pour l'évaluation des joueurs en
+        -- mouvement : seules les cellules qui touchent le cercle de spawn sont parcourues.
+        cellSize = 50.0,
     },
 
     ---------------------------------------------------------------------------

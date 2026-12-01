@@ -65,7 +65,7 @@ function Spawner.removeEntity(rec)
     Store.clearLive(rec)
     if entity and DoesEntityExist(entity) then DeleteEntity(entity) end
     if not rec.removed then
-        rec.spawnState = 'data'
+        Store.setState(rec, 'data')
         Store.touch(rec)
     end
 end
@@ -107,7 +107,7 @@ function Spawner.onApplied(rec, entity, correction)
     local p = rec.applyPromise
     rec.applyToken, rec.applyOwner, rec.applyPromise = nil, nil, nil
     rec.applied = true
-    rec.spawnState = 'live'
+    Store.setState(rec, 'live')
     -- La déformation en jeu est une ré-application approximative de celle stockée :
     -- tant qu'aucun NOUVEAU dégât n'est rapporté, on ne la ré-échantillonne pas
     -- (sinon l'approximation dériverait à chaque cycle de respawn).
@@ -127,14 +127,14 @@ function Spawner.spawn(rec)
     if rec.removed then return false end
     if rec.entity and DoesEntityExist(rec.entity) then return true end
 
-    rec.spawnState = 'spawning'
+    Store.setState(rec, 'spawning')
     local heavy = Saver.ensureHeavy(rec)
     if rec.removed or rec.spawnState ~= 'spawning' then return false end
 
     local entity = CreateVehicleServerSetter(rec.hash, rec.vtype, rec.x, rec.y, rec.z, rec.h)
     if not entity or entity == 0 then
         U.warn('CreateVehicleServerSetter a échoué pour le véhicule %s (modèle %s, type %s)', rec.id, rec.model, rec.vtype)
-        rec.spawnState = 'data'
+        Store.setState(rec, 'data')
         rec.retryAt = GetGameTimer() + cfg.retryDelay * 4
         return false
     end
@@ -142,7 +142,7 @@ function Spawner.spawn(rec)
     local deadline = GetGameTimer() + 2000
     while not DoesEntityExist(entity) do
         if GetGameTimer() > deadline then
-            rec.spawnState = 'data'
+            Store.setState(rec, 'data')
             rec.retryAt = GetGameTimer() + cfg.retryDelay
             return false
         end
@@ -160,7 +160,7 @@ function Spawner.spawn(rec)
     if U.hasFlag(rec.flags, F.INVINCIBLE) then state:set('qbxp:inv', true, true) end
 
     Store.setLive(rec, entity)
-    rec.spawnState = 'applying'
+    Store.setState(rec, 'applying')
     rec.applied = false
 
     Bridge.fuel.onSpawn(entity, decodeFuel(heavy))
@@ -174,7 +174,7 @@ end
 function Spawner.despawn(rec)
     local entity = rec.entity
     if not entity then return end
-    rec.spawnState = 'despawning'
+    Store.setState(rec, 'despawning')
     if DoesEntityExist(entity) then
         Saver.captureLive(rec, Saver.wantsSnapshot(rec) or rec.propsHash == 0)
         -- snapshot modifié en file (traitement cadencé) : on garde l'entité jusqu'à son traitement
@@ -184,7 +184,7 @@ function Spawner.despawn(rec)
         if rec.propsHash == 0 and rec.entity == entity and DoesEntityExist(entity) then
             -- props jamais reçues (ex. persistance toute récente) : on garde l'entité
             -- plutôt que de la faire réapparaître « nue » plus tard ; nouvel essai dans 30 s
-            rec.spawnState = 'live'
+            Store.setState(rec, 'live')
             rec.despawnBackoff = GetGameTimer() + 30000
             return
         end
@@ -195,7 +195,7 @@ function Spawner.despawn(rec)
     else
         Store.clearLive(rec)
     end
-    rec.spawnState = 'data'
+    Store.setState(rec, 'data')
     Store.touch(rec)
     Spawner.stats.despawned = Spawner.stats.despawned + 1
 end
@@ -212,7 +212,7 @@ function Spawner.adoptExisting()
             if rec and not (rec.entity and DoesEntityExist(rec.entity)) then
                 Store.setLive(rec, entity)
                 rec.netId = NetworkGetNetworkIdFromEntity(entity)
-                rec.spawnState = 'live'
+                Store.setState(rec, 'live')
                 rec.applied = true
                 Spawner.protect(entity)
                 adopted = adopted + 1
