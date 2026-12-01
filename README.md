@@ -165,10 +165,11 @@ local persistent = exports.qbx_persistence:IsPersistent(vehicle) -- lit la state
 ## 7. Fonctionnement
 
 ```
-Démarrage : SELECT léger (persist_vehicles) → Store en RAM → réconciliation garage → adoption des entités existantes
+Démarrage : SELECT léger (persist_vehicles) → Store en RAM → réconciliation garage + zones exclues → adoption des entités existantes
 Streamer (1,5 s) : positions joueurs → index par chunk → joueurs qui ont bougé : candidats → file (tas min)
 File (100 ms) : budget de N spawns → vérifs anti-dupe → CreateVehicleServerSetter → props envoyées au propriétaire → ack
 Despawn : entités en jeu sans joueur à moins de despawnRadius → snapshot → DeleteEntity → « en données »
+Exclusions : véhicule en jeu entré dans un bucket/une zone exclu(e) → persistance retirée (entité conservée)
 Sauvegarde : snapshots (sortie, moteur coupé, dégâts, poussé, despawn) → delta → bits sales → flush groupé (30 s)
 Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin → flush
 ```
@@ -182,7 +183,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 
 | Dossier | Contenu |
 |---|---|
-| `server/` | `store` (RAM, index, LRU), `db`, `streamer`, `spawner`, `saver`, `persist`, `security`, `net` (seuls events réseau), `policies`, `player` (menu + exports), `admin`, `commands`, `loadtest`, `main` |
+| `server/` | `store` (RAM, index, LRU), `db`, `streamer`, `spawner`, `saver`, `persist`, `security`, `net` (seuls events réseau), `exclusions` (shells/intérieurs), `policies`, `player` (menu + exports), `admin`, `commands`, `loadtest`, `main` |
 | `client/` | `apply`, `snapshot`, `deformation`, `menus`, `debug`, `main` |
 | `bridge/` | un adaptateur par ressource externe (`<catégorie>/<nom>/server.lua` et `client.lua`) |
 | `shared/` | utilitaires (chunks, JSON canonique), locales |
@@ -319,7 +320,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 ./tools/check.sh   # syntaxe Lua 5.4 (luac), luacheck, locales FR/EN, cohérence events/callbacks,
                    # tests unitaires (tools/test_pure.lua) et simulation serveur (tools/sim_test.lua)
 ```
-- `tools/sim/runtime.lua` simule le runtime FiveM côté serveur : threads, temps virtuel, entités, propriétaire réseau = joueur le plus proche, statebags, oxmysql, ox_lib. Ce n'est **pas** une émulation de GTA/OneSync : il exerce la logique (streaming, file, plafonds, hystérésis, anti-dupe, write-behind, sécurité, politiques, exports). 92 scénarios.
+- `tools/sim/runtime.lua` simule le runtime FiveM côté serveur : threads, temps virtuel, entités, propriétaire réseau = joueur le plus proche, statebags, oxmysql, ox_lib. Ce n'est **pas** une émulation de GTA/OneSync : il exerce la logique (streaming, file, plafonds, hystérésis, anti-dupe, write-behind, sécurité, politiques, exclusions, exports). 92 scénarios.
 - `.luacheckrc` liste chaque natif utilisé, après relecture. Un natif nouveau ou mal orthographié déclenche un avertissement.
 - Le code client (rendu, menus, natifs GTA) n'est pas simulé. Il est couvert par [`TESTS.md`](TESTS.md).
 
