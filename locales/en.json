@@ -12,5 +12,11 @@
     "err_busy": "operation already in progress",
     "err_plate_conflict": "another vehicle with this plate is already in the world",
     "err_db_error": "database error",
-    "err_error": "internal error (see server console)"
+    "err_error": "internal error (see server console)",
+    "err_model_mismatch": "model does not match the registered vehicle",
+    "cmd_loadtest_help": "Load test: generate N persistent vehicles around you",
+    "cmd_loadtest_arg": "number of vehicles, or \"clear\"",
+    "loadtest_usage": "Usage: /ploadtest <1-%s> or /ploadtest clear (in game)",
+    "loadtest_created": "%s test vehicles generated (%.0f ms).",
+    "loadtest_cleared": "%s test vehicles removed."
 }

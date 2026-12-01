@@ -12,5 +12,11 @@
     "err_busy": "opération déjà en cours",
     "err_plate_conflict": "un autre véhicule avec cette plaque est déjà en jeu",
     "err_db_error": "erreur de base de données",
-    "err_error": "erreur interne (voir la console serveur)"
+    "err_error": "erreur interne (voir la console serveur)",
+    "err_model_mismatch": "le modèle ne correspond pas au véhicule enregistré",
+    "cmd_loadtest_help": "Test de charge : génère N véhicules persistants autour de vous",
+    "cmd_loadtest_arg": "nombre de véhicules, ou « clear »",
+    "loadtest_usage": "Usage : /ploadtest <1-%s> ou /ploadtest clear (en jeu)",
+    "loadtest_created": "%s véhicules de test générés (%.0f ms).",
+    "loadtest_cleared": "%s véhicules de test supprimés."
 }

@@ -61,6 +61,9 @@ PY
 
 echo "== tests unitaires"
 lua5.4 tools/test_pure.lua || fail=1
+echo "== simulation serveur"
+lua5.4 tools/sim_test.lua 2>&1 | tail -2 || fail=1
+lua5.4 tools/sim_test.lua >/dev/null 2>&1 || fail=1
 
 if [ $fail -eq 0 ]; then echo "OK"; else echo "ÉCHEC"; fi
 exit $fail

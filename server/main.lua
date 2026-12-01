@@ -12,6 +12,7 @@ local Streamer = require 'server.streamer'
 require 'server.persist'
 require 'server.net'
 require 'server.commands'
+require 'server.loadtest'
 
 local RESOURCE = GetCurrentResourceName()
 if RESOURCE ~= 'qbx_persistence' then

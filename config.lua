@@ -127,6 +127,16 @@ return {
     Commands = {
         persist   = 'persist',
         unpersist = 'unpersist',
+        loadtest  = 'ploadtest', -- /ploadtest <n> | /ploadtest clear
+    },
+
+    ---------------------------------------------------------------------------
+    -- Test de charge (staff) : génère N véhicules persistants autour du joueur
+    ---------------------------------------------------------------------------
+    LoadTest = {
+        models  = { 'blista', 'asea', 'premier', 'sultan', 'futo', 'panto', 'issi2', 'prairie' },
+        spacing = 7.0,  -- écart entre deux véhicules de la grille
+        max     = 1000, -- garde-fou
     },
 
     ---------------------------------------------------------------------------

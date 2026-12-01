@@ -43,3 +43,6 @@ files['fxmanifest.lua'] = {
         'shared_scripts', 'server_scripts', 'client_scripts', 'files', 'dependencies',
     },
 }
+
+-- Outils de test : le runtime simulé définit volontairement des globales FiveM.
+files['tools/**/*.lua'] = { ignore = { '1' } }

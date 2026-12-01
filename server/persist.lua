@@ -20,7 +20,8 @@ local function isLockedStatus(status)
 end
 
 --- Rend persistant une entité véhicule existante.
---- opts = { owned = table|false|nil, flags = int?, src = int? (pour les logs) }
+--- opts = { owned = table|false|nil, flags = int?, src = int? (pour les logs),
+---         preferNew = bool (en cas de doublon en jeu, garder cette entité et supprimer l'ancienne) }
 --- Renvoie ok, idOrError
 function Persist.register(entity, opts)
     opts = opts or {}
@@ -41,18 +42,31 @@ function Persist.register(entity, opts)
         if owned == nil then owned = Bridge.garage.lookupByPlate(plate) end
         if not DoesEntityExist(entity) then return false, 'invalid_entity' end
 
+        local hash = U.toSigned32(GetEntityModel(entity))
+        -- Plaque d'un véhicule joueur sur un autre modèle (plaque clonée ?) : refus
+        if owned and owned.model and U.toSigned32(GetHashKey(owned.model)) ~= hash then
+            Bridge.logs.log(opts.src, 'incoherence', ('plaque %s sur un modèle différent de %s : refusé'):format(plate, owned.model))
+            return false, 'model_mismatch'
+        end
+
         -- Conflits : même plaque ou même véhicule joueur déjà persistant
         local other = Store.getByPlate(plate) or (owned and Store.getByVehicleId(owned.vehicleId))
         if other then
             if other.entity and DoesEntityExist(other.entity) and other.entity ~= entity then
-                return false, 'plate_conflict'
+                if not opts.preferNew then return false, 'plate_conflict' end
+                -- Doublon en jeu (ex. sortie du garage pendant que la copie persistée existait) :
+                -- la nouvelle entité, utilisée par le joueur, gagne ; l'ancienne copie est supprimée.
+                Bridge.logs.log(opts.src, 'anti-dupe', ('doublon de %s : ancienne entité du véhicule %s supprimée'):format(plate, other.id))
+                Persist.unregister(other.id, 'duplicate', { deleteEntity = true })
+                other = nil
             end
+        end
+        if other then
             -- L'autre n'existe qu'en données : l'entité vivante gagne (ex. sortie du garage entre-temps)
             Bridge.logs.log(opts.src, 'supersede', ('véhicule %s (%s) remplacé par une nouvelle entité'):format(other.id, other.plate))
             Persist.unregister(other.id, 'superseded')
         end
 
-        local hash = U.toSigned32(GetEntityModel(entity))
         local info = Bridge.framework.getVehicleInfo(hash)
         -- À VÉRIFIER : GetVehicleType côté serveur sur une entité existante (renvoie une chaîne)
         local vtype = GetVehicleType(entity)
@@ -160,7 +174,6 @@ function Persist.onExternalRemoval(rec)
         end
         -- Toujours « sorti » : supprimé par un script tiers → il réapparaîtra
         rec.spawnState = 'data'
-        rec.retryAt = GetGameTimer() + 5000
         Store.touch(rec)
         U.debug('véhicule %s supprimé hors ressource : réapparition prévue', rec.id)
     end)

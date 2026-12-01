@@ -48,3 +48,41 @@ Notation : **▶** action/commande · **✔** résultat attendu.
 - ▶ S'éloigner à plus de 200 m d'un véhicule persistant.
 - ✔ L'entité disparaît (vérifier avec un autre joueur ou un outil d'entités), la position est sauvegardée.
 - ▶ Revenir à moins de 150 m → ✔ il réapparaît avec ses props.
+
+---
+
+## Phase 3 — Streaming par chunks
+
+Hors jeu : `./tools/check.sh` lance une simulation serveur (400 véhicules, plafonds,
+hystérésis, anti-dupe) — 24 tests doivent passer.
+
+### 3.1 Test de charge : 400 véhicules dans un chunk
+- ▶ En admin, sur un grand parking plat : `/ploadtest 400`
+- ✔ Notification « 400 véhicules de test générés (X ms) ».
+- ✔ Les véhicules apparaissent **progressivement** (≈ 40/s), les plus proches d'abord, sans freeze client.
+- ✔ Au plus `maxPerPlayer` (80) véhicules en jeu autour de vous.
+- ▶ Ouvrir `resmon` → ✔ `qbx_persistence` < 0,5 ms serveur, ≈ 0,00–0,02 ms client une fois le spawn fini.
+- ▶ Ouvrir la console serveur avec `Debug = true` → ✔ pas de message d'échec `apply … échec`.
+
+### 3.2 Hystérésis et despawn
+- ▶ S'éloigner lentement : à ~170 m (entre 150 et 200 m) les véhicules restent.
+- ✔ Au-delà de 200 m ils disparaissent ; en revenant sous 150 m ils réapparaissent. Pas de clignotement à la frontière.
+- ▶ Faire des allers-retours rapides en voiture à la limite des 150–200 m → ✔ pas de spawn/despawn en boucle.
+
+### 3.3 Plusieurs joueurs / plafond global
+- ▶ 2 à 3 joueurs dans des zones denses différentes (`/ploadtest 300` à chaque endroit).
+- ✔ Le total d'entités persistées ne dépasse pas `maxSpawned` (350).
+- ▶ Un joueur se téléporte au milieu d'un parking → ✔ les véhicules les plus proches apparaissent en premier.
+
+### 3.4 Routing buckets
+- ▶ Placer un joueur dans un autre bucket (ex. instance d'appartement), générer `/ploadtest 20`.
+- ✔ Les véhicules n'apparaissent que pour les joueurs du même bucket.
+
+### 3.5 Anti-doublon
+- ▶ Laisser un véhicule perso persistant, s'éloigner (> 200 m, il passe « en données »).
+- ▶ Le sortir à nouveau d'un garage/fourrière si qbx_garages le permet.
+- ✔ Console : `anti-dupe … persistance transférée` ; en revenant à l'ancien emplacement, **pas** de second exemplaire.
+- ▶ Avec un mod menu de test : véhicule d'un autre modèle avec la même plaque → ✔ log `incoherence … refusé`.
+
+### 3.6 Nettoyage
+- ▶ `/ploadtest clear` → ✔ « N véhicules de test supprimés », plus aucune entité, lignes supprimées en base.

@@ -84,7 +84,7 @@ RegisterNetEvent('qbx_persistence:server:candidate', function(netId)
         return
     end
 
-    local ok, res = Persist.register(entity, { owned = owned, src = src })
+    local ok, res = Persist.register(entity, { owned = owned, src = src, preferNew = true })
     U.debug('auto-persistance %s : %s %s', plate, tostring(ok), tostring(res))
 end)
 
