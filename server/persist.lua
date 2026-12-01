@@ -9,6 +9,7 @@ local DB = require 'server.db'
 local Bridge = require 'bridge.server'
 local Saver = require 'server.saver'
 local Spawner = require 'server.spawner'
+local Exclusions = require 'server.exclusions'
 
 local F = Store.F
 
@@ -32,6 +33,12 @@ function Persist.register(entity, opts)
 
     local existing = Store.getByEntity(entity)
     if existing then return false, 'already_persistent' end
+
+    local excluded = Exclusions.checkEntity(entity)
+    if excluded then
+        U.debug('persistance refusée : zone exclue (%s)', excluded)
+        return false, 'excluded_zone'
+    end
 
     local plate = U.normalizePlate(GetVehicleNumberPlateText(entity))
     if not plate or plate == '' then return false, 'invalid_plate' end

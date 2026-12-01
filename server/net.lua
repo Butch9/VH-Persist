@@ -10,6 +10,7 @@ local Security = require 'server.security'
 local Saver = require 'server.saver'
 local Spawner = require 'server.spawner'
 local Persist = require 'server.persist'
+local Exclusions = require 'server.exclusions'
 
 -------------------------------------------------------------------------------
 -- Acquittement d'application des props
@@ -83,6 +84,7 @@ RegisterNetEvent('qbx_persistence:server:candidate', function(netId)
 
     local allowed = Security.canReport(src, entity)
     if not allowed then return end
+    if Exclusions.checkEntity(entity) then return end -- shell / intérieur : géré par un autre script
 
     local plate = U.normalizePlate(GetVehicleNumberPlateText(entity))
     if not plate or plate == '' then return end

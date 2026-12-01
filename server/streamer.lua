@@ -18,6 +18,7 @@ local Bridge = require 'bridge.server'
 local Spawner = require 'server.spawner'
 local Persist = require 'server.persist'
 local Saver = require 'server.saver'
+local Exclusions = require 'server.exclusions'
 
 local cfg = config.Streaming
 local records = Store.records
@@ -374,8 +375,15 @@ local function liveMaintenance()
         local rec = records[id]
         if rec and rec.spawnState == 'live' and DoesEntityExist(entity) then
             local c = GetEntityCoords(entity)
+            local oldBucket = rec.bucket
             local moved = Store.setPosition(rec, c.x, c.y, c.z, GetEntityHeading(entity), GetEntityRoutingBucket(entity))
-            if moved > 0.05 then
+
+            -- Entré dans un shell / une zone exclue : la persistance s'arrête, l'entité reste
+            local excluded = (moved > 0.05 or rec.bucket ~= oldBucket) and Exclusions.check(c.x, c.y, c.z, rec.bucket)
+            if excluded then
+                Bridge.logs.log(0, 'exclusion', ('véhicule %s (%s) entré dans « %s » : persistance retirée'):format(rec.id, rec.plate, excluded))
+                Persist.unregister(rec.id, 'excluded:' .. excluded)
+            elseif moved > 0.05 then
                 Streamer.onLiveMoved(rec, entity, moved)
             elseif rec.unattendedMove then
                 -- immobile depuis un tick : on récupère l'état complet (dégâts du remorquage…)
@@ -383,7 +391,7 @@ local function liveMaintenance()
                 CreateThread(function() Saver.requestSnapshot(rec) end)
             end
 
-            if (not rec.despawnBackoff or rec.despawnBackoff <= GetGameTimer())
+            if not rec.removed and (not rec.despawnBackoff or rec.despawnBackoff <= GetGameTimer())
                 and nearestPlayerD2(rec.x, rec.y, rec.bucket, despawnRing) > despawnR2 then
                 rec.spawnState = 'despawning'
                 CreateThread(function() Spawner.despawn(rec) end)
