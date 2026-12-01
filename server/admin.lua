@@ -290,6 +290,11 @@ function Admin.profile()
             Store.count, Store.liveCount, Streamer.queueSize(), st.queuePeak, Streamer.inflight()),
         ('streamer: dernier tick %.3f ms | max %.3f ms | joueurs évalués %d | ticks %d'):format(
             st.lastTickMs, st.maxTickMs, st.evaluated, st.ticks),
+        ('streamer (moyenne par tick): joueurs %.3f ms | spawn %.3f ms | véhicules en jeu %.3f ms | anti-dupe %.3f ms | véhicules en mouvement %d'):format(
+            st.phase.players / math.max(st.ticks, 1), st.phase.eval / math.max(st.ticks, 1),
+            st.phase.live / math.max(st.ticks, 1), st.phase.sweep / math.max(st.ticks, 1), (function()
+                local n = 0 for _ in pairs(Store.hot) do n = n + 1 end return n end)()),
+        ('file de snapshots modifiés: %d | snapshots traités par le chemin rapide: %d'):format(Saver.queueSize(), sv.fastPath),
         ('sauvegarde: sales %d | dernier flush %.1f ms (%d véhicules, %d requêtes) | flushs %d | échecs %d'):format(
             Saver.dirtyCount, sv.lastFlushMs, sv.lastFlushRecords, sv.lastFlushQueries, sv.flushes, sv.failures),
         ('snapshots: %d reçus | %d sans changement'):format(sv.snapshots, sv.unchanged),

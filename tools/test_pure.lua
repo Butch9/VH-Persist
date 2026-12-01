@@ -35,6 +35,18 @@ check('json contenu', j1 == '{"a":[3,2,1],"b":1,"c":{"0":2,"3":1},"d":1.5,"e":tr
 check('json float entier', U.canonicalJson({ 1000.0 }) == '[1000]')
 check('json nan', U.canonicalJson({ 0 / 0 }) == '[0]')
 
+-- Empreinte rapide
+local fa = U.fingerprint({ plate = 'A', color = { 1, 2, 3 }, h = 987.30001, mods = { modX = 1 } })
+local fb = U.fingerprint({ mods = { modX = 1 }, h = 987.3, color = { 1, 2, 3 }, plate = 'A' })
+check('empreinte : indépendante de l\'ordre et du bruit flottant', fa == fb and fa ~= nil)
+check('empreinte : sensible aux valeurs', U.fingerprint({ color = { 1, 2, 3 } }) ~= U.fingerprint({ color = { 1, 3, 2 } }))
+check('empreinte : sensible aux clés', U.fingerprint({ a = 1 }) ~= U.fingerprint({ b = 1 }))
+check('empreinte : nombres extrêmes sans erreur', U.fingerprint({ x = 1e300, y = -1 / 0, z = 0 / 0 }) ~= nil)
+local deep = {} local cur = deep for _ = 1, 10 do cur.n = {} cur = cur.n end
+check('empreinte : profondeur bornée', U.fingerprint(deep) == nil)
+local many = {} for i = 1, 400 do many['k' .. i] = i end
+check('empreinte : taille bornée', U.fingerprint(many) == nil)
+
 -- Store : index de chunks
 local function rec(id, x, y)
     return { id = id, plate = 'P' .. id, x = x, y = y, z = 0, h = 0, hash = 1, model = 'm', vtype = 'automobile' }

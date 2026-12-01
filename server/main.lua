@@ -118,21 +118,30 @@ local function captureServerState()
     end
 end
 
---- Demande en parallèle un snapshot complet à chaque propriétaire réseau. Bloquant (≤ timeout).
+--- Sauvegarde de tous les véhicules en jeu avant un restart : lecture serveur étalée
+--- (5 véhicules toutes les 250 ms) et snapshot client seulement pour les véhicules
+--- utilisés depuis leur dernier snapshot. Bloquant (≤ timeout).
 local function snapshotAllLive(timeout)
+    local ids = {}
+    for id in pairs(Store.live) do ids[#ids + 1] = id end
     local pending = 0
-    for id in pairs(Store.live) do
-        local rec = Store.records[id]
+    for i = 1, #ids do
+        local rec = Store.records[ids[i]]
         if rec and rec.spawnState == 'live' then
-            pending = pending + 1
-            CreateThread(function()
-                pcall(Saver.captureLive, rec, true)
-                pending = pending - 1
-            end)
+            if Saver.wantsSnapshot(rec) then
+                pending = pending + 1
+                CreateThread(function()
+                    pcall(Saver.captureLive, rec, true)
+                    pending = pending - 1
+                end)
+            else
+                pcall(Saver.captureLive, rec, false)
+            end
         end
+        if i % 5 == 0 then Wait(250) end -- 20 véhicules/s : ≈ 15 s pour 300
     end
     local deadline = GetGameTimer() + timeout
-    while pending > 0 and GetGameTimer() < deadline do Wait(50) end
+    while (pending > 0 or Saver.queueSize() > 0) and GetGameTimer() < deadline do Wait(100) end
 end
 
 -- Restart planifié txAdmin : snapshot complet à T-60 s puis flush (et à nouveau à T-10 s si annoncé)
@@ -141,8 +150,8 @@ AddEventHandler('txAdmin:events:scheduledRestart', function(data)
     if not secs or secs > 60 then return end
     U.info('restart planifié dans %d s : sauvegarde complète', secs)
     CreateThread(function()
-        snapshotAllLive(3000)
-        Saver.flush()
+        snapshotAllLive(15000) -- lecture et demandes étalées (≈ 15 s pour 300 véhicules en jeu)
+        Saver.flush(true)      -- découpé : il reste du temps avant le restart
     end)
 end)
 
@@ -155,6 +164,7 @@ end)
 
 AddEventHandler('onResourceStop', function(name)
     if name ~= RESOURCE then return end
+    pcall(Saver.drainQueue) -- snapshots modifiés encore en attente
     captureServerState()
     -- À VÉRIFIER : les requêtes envoyées à oxmysql depuis une ressource qui s'arrête
     -- sont exécutées (le callback, lui, ne revient pas). D'où les flushs txAdmin en amont.

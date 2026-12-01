@@ -194,18 +194,31 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 
 ## 8. Performances et profiling
 
-**Cibles** : serveur < 0,5 ms (`resmon`) en régime normal ; client ≈ 0,00–0,02 ms au repos.
+**Cibles** : `0.00` au repos et pics ≤ `0.02` lors des actions (resmon). Le détail des mesures, la méthode et les contreparties sont dans [`docs/RESMON.md`](docs/RESMON.md).
 
-**Ce qui les garantit**
-- Un joueur immobile ne coûte presque rien. Il n'est ré-évalué que s'il a bougé de plus de 8 m, a changé de chunk ou de bucket, ou si un chunk voisin a changé. Une ré-évaluation forcée a lieu tous les 10 ticks, étalée par joueur.
-- La passe de despawn ne parcourt que les entités en jeu (350 au plus) et ne compare qu'aux joueurs des chunks voisins.
-- Pas de `json.encode` en boucle. Les props ne sont sérialisées qu'à la réception d'un snapshot, puis comparées par hash.
-- Les écritures sont groupées toutes les 30 s, avec au plus 200 véhicules par transaction.
-- Côté client, il n'y a aucune boucle permanente, seulement des handlers d'événements. La boucle de 1 s ne tourne que quand on conduit un véhicule persistant. La boucle `Wait(0)` ne tourne que quand l'overlay de debug est actif.
+**Résultats du simulateur** (`lua5.4 tools/resmon_sim.lua`, ms par image) :
+- **Client**
+  - au repos : `0.000` (aucune tâche active) ;
+  - actions (parking, déformation, sortie de véhicule, fusillade) : ≤ 0,017.
+- **Serveur**
+  - au repos avec 64 joueurs : 0,003 en moyenne ;
+  - actions courantes : ≤ 0,02 environ ;
+  - stress (64 conducteurs en permanence dans des zones denses) : environ 0,04–0,08.
 
-**Mesures hors jeu** (simulateur, Lua 5.4 standard, 400 véhicules dans un chunk) : un tick du streamer prend entre 0,3 et 0,9 ms. Avec un tick toutes les 1,5 s, cela fait moins de 0,02 ms par frame serveur en moyenne. À confirmer avec `resmon` (TESTS.md §3.1).
+**Principes**
+- Côté client, aucune tâche permanente. La boucle de 1 s ne tourne que quand on conduit un véhicule persistant, et la boucle d'affichage seulement quand l'overlay est actif.
+- Un snapshot inchangé est reconnu par une empreinte rapide et ne coûte presque rien. Les snapshots modifiés passent par une file cadencée.
+- Le snapshot au despawn et au restart n'est demandé que pour les véhicules **utilisés** depuis le dernier.
+- Les véhicules garés sont relus par tranches (1 natif, un tick sur 8). Les distances ne sont recalculées que si quelqu'un a bougé.
+- Le tick du streamer est découpé en tranches réparties sur l'intervalle : pas de pic visible.
+- Les spawns sont limités à 8/s par joueur. Les sauvegardes sont groupées et découpées.
 
-**`/pprofile`** affiche : nombre de records, entités en jeu, file de spawn (et pic), spawns en cours, durée du dernier tick et du pire tick, nombre de joueurs évalués, véhicules à sauver, durée et taille du dernier flush, flushs et échecs, snapshots reçus et inchangés, cache LRU (taille, hits, misses), spawns, échecs et despawns, rate limits, rejets, alertes, politiques appliquées.
+**`/pprofile`** affiche :
+- nombre de records, entités en jeu, file de spawn (et pic), spawns en cours ;
+- durée du dernier tick et du pire tick, **temps moyen par phase** (joueurs, spawn, véhicules en jeu, anti-dupe), véhicules en mouvement ;
+- file des snapshots modifiés, snapshots traités par le chemin rapide ;
+- véhicules à sauver, durée et taille du dernier flush, flushs et échecs ;
+- cache LRU, spawns, échecs et despawns, rate limits, rejets, alertes, politiques appliquées.
 
 ---
 
@@ -236,7 +249,11 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - **Plafonds.** Une fois `maxSpawned` atteint, un véhicule plus proche n'en remplace pas un plus éloigné déjà en jeu : il attend une place libre.
 - **Invincibilité.** Elle est appliquée localement par chaque client via la statebag `qbxp:inv`. Comportement à confirmer lors d'une migration de propriétaire réseau.
 - **Eau.** L'immersion est rapportée par le client (le serveur ne peut pas la mesurer). Un client malveillant propriétaire du véhicule pourrait déclencher la politique « eau » sur ce véhicule. « Détruit », en revanche, est confirmé par l'état serveur.
-- **Crash brutal du serveur** (sans arrêt propre) : on perd au plus `Save.flushInterval` secondes de changements.
+- **Crash brutal du serveur** (sans arrêt propre) : on perd au plus `Save.flushInterval` secondes de changements, plus les snapshots modifiés encore dans la file cadencée.
+- **Lissage de la charge** (voir docs/RESMON.md) :
+  - un parking dense se remplit à 8 véhicules/s par joueur ;
+  - un véhicule garé peut rester en jeu ~12 s de plus après le départ des joueurs ;
+  - les snapshots modifiés en rafale sont écrits à 2/s.
 - **Physique à distance.** Un véhicule en jeu dont le propriétaire réseau est loin peut, dans de rares cas OneSync, tomber si la collision n'est pas chargée chez ce client. Le dégel n'a lieu qu'une fois la collision chargée chez le propriétaire qui applique les props.
 
 ---
@@ -325,9 +342,10 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Syntaxe | `luac5.4 -p` | tous les fichiers Lua |
 | Lint | `luacheck` + `.luacheckrc` | variables, portée ; chaque natif utilisé est listé après relecture, un natif inconnu ou mal orthographié déclenche un avertissement |
 | Cohérence | `tools/check.sh` | locales FR/EN identiques et complètes, events/callbacks émis ↔ enregistrés |
-| Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, index spatial, LRU (17 tests) |
-| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, sécurité, politiques, exclusions, exports (93 scénarios) |
+| Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, empreinte rapide, index spatial, LRU (23 tests) |
+| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports (99 scénarios) |
 | Client simulé | `tools/client_test.lua` | application des props, position (sous la map / eau / pont), déformation (format compatible avec le validateur serveur, réapplication), snapshots (sortie, moteur, dégâts, demande), menus, overlay, aucun thread au repos (49 tests) |
+| Resmon simulé | `tools/resmon_sim.lua` | coût CPU par image dans 13 scénarios serveur/client, comparé aux cibles (voir docs/RESMON.md). Lancé par `RESMON=1 ./tools/check.sh` (≈ 5 min) |
 | Fuzz | `tools/fuzz_test.lua [graine]` | JSON canonique (aller-retour, ordre des clés), assainissement des props et de la déformation sur des milliers d'entrées aléatoires et hostiles (5 graines) |
 | SQL réel | `tools/db_test.lua` | requêtes réelles contre MariaDB : installation idempotente, index, lots, rollback, adaptateur garage sur le schéma `player_vehicles` de qbx_vehicles, clé étrangère optionnelle, injection (45 tests). Ignoré si aucun MariaDB local ; utilise une base dont le nom contient `test` |
 

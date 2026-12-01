@@ -8,6 +8,8 @@ config.Debug = false
 config.Logs.console = false
 config.Streaming.maxPerPlayer = 80
 config.Streaming.maxSpawned = 350
+-- file des snapshots modifiés accélérée pour des tests rapides (cadence réelle testée au §24)
+config.Save.fullIngestPerSecond = 20
 config.Exclusions = {
     buckets = { 77 },
     bucketRanges = { { 5000, 5999 } },
@@ -158,12 +160,24 @@ check('hystérésis : pas de despawn entre spawn et despawn radius', probe.spawn
 
 -- 3. Départ du joueur : tout disparaît, positions sauvegardées
 local SaverEarly = require 'server.saver'
+-- véhicules restés garés (jamais utilisés depuis leur dernier snapshot) : aucune demande au client
+local requestsBefore = 0
+for _, ev in ipairs(R.clientEvents) do if ev.name == 'qbx_persistence:client:requestSnapshot' then requestsBefore = requestsBefore + 1 end end
+-- un véhicule « utilisé » (déplacé depuis son dernier snapshot) : snapshot final demandé
+local usedRec
+for _, rec in pairs(Store.records) do if rec.spawnState == 'live' and rec.x < 100 then usedRec = rec break end end
+usedRec.activeSinceSnap = true
 local snapsBeforeDespawn = SaverEarly.stats.snapshots
 -- le propriétaire réseau simulé (joueur le plus proche dans 424 m) reste joignable pendant le despawn
 R.movePlayer(1, 380.0, 120.0)
-R.advance(10000)
-check('despawn : snapshot final reçu du propriétaire', SaverEarly.stats.snapshots > snapsBeforeDespawn,
+-- véhicules garés encore dans un chunk proche : ré-examinés à leur tranche (≤ coldPollEvery ticks)
+R.advance(config.Streaming.coldPollEvery * config.Streaming.tickInterval + 6000)
+local requestsAfter = 0
+for _, ev in ipairs(R.clientEvents) do if ev.name == 'qbx_persistence:client:requestSnapshot' then requestsAfter = requestsAfter + 1 end end
+check('despawn : snapshot final reçu pour un véhicule utilisé', SaverEarly.stats.snapshots > snapsBeforeDespawn,
     SaverEarly.stats.snapshots - snapsBeforeDespawn)
+check('despawn : aucune demande pour les véhicules restés garés', requestsAfter - requestsBefore == 1, requestsAfter - requestsBefore)
+check('despawn : véhicule utilisé bien despawné', usedRec.spawnState == 'data')
 R.movePlayer(1, 5000.0, 5000.0)
 R.advance(10000)
 check('despawn par éloignement', Store.liveCount == 0 and vehicleEntities() == 0, Store.liveCount)
@@ -241,7 +255,7 @@ local fake = CreateVehicleServerSetter(GetHashKey('adder'), 'automobile', 0.0, 0
 SetVehicleNumberPlateText(fake, livePlate)
 local okFake, errFake
 CreateThread(function() okFake, errFake = Persist.register(fake, { preferNew = true }) end)
-R.advance(100)
+R.advance(600)
 check('plaque clonée sur autre modèle refusée', okFake == false and errFake == 'model_mismatch', errFake)
 DeleteEntity(fake)
 
@@ -261,26 +275,32 @@ local function playerAt(x, y) R.movePlayer(1, x, y) end
 playerAt(someLive.x + 2.0, someLive.y)
 R.advance(2000)
 sendSnap({ plate = e.plate, model = e.model, color1 = 5 })
-R.advance(100)
+R.advance(600)
 check('snapshot reçu', Saver.stats.snapshots == snapBefore + 1, Saver.stats.snapshots)
 check('snapshot modifié → record sale (PROPS)', (someLive.dirty & Store.D.PROPS) ~= 0, someLive.dirty)
 R.advance(31000)
 check('flush → record propre', someLive.dirty == 0 and Saver.dirtyCount == 0, someLive.dirty)
 check('flush groupé en transaction', (R.db.lastTransactionSize or 0) >= 2, R.db.lastTransactionSize)
 sendSnap({ model = e.model, color1 = 5, plate = e.plate })
-R.advance(100)
+R.advance(600)
 -- (META reste marqué : une sortie de véhicule met à jour last_interaction)
 check('snapshot identique (ordre des clés différent) → props non réécrites', someLive.dirty & Store.D.PROPS == 0, someLive.dirty)
+
+-- même contenu renvoyé : chemin rapide (ni assainissement ni sérialisation)
+local fastBefore = Saver.stats.fastPath
+sendSnap({ model = e.model, color1 = 5, plate = e.plate })
+R.advance(600)
+check('empreinte : snapshot identique traité par le chemin rapide', Saver.stats.fastPath == fastBefore + 1, Saver.stats.fastPath - fastBefore)
 
 -- plaque incohérente : rejet
 local snaps = Saver.stats.snapshots
 sendSnap({ plate = 'FAUSSE', model = e.model })
-R.advance(100)
+R.advance(600)
 check('snapshot avec plaque incohérente rejeté', Saver.stats.snapshots == snaps)
 
 -- échec de transaction : les bits sont conservés
 sendSnap({ plate = e.plate, model = e.model, color1 = 9 })
-R.advance(100)
+R.advance(600)
 R.failTransactions = true
 R.advance(31000)
 check('échec du flush : changements conservés', (someLive.dirty & Store.D.PROPS) ~= 0 and Saver.stats.failures > 0)
@@ -291,7 +311,8 @@ check('flush suivant : changements écrits', someLive.dirty == 0)
 -- 12. Véhicule poussé sans conducteur → snapshot quand il s'immobilise
 local snaps2 = Saver.stats.snapshots
 e.x = e.x + 4.0
-R.advance(4000)
+-- véhicule garé (« froid ») : position relue au plus tard après coldPollEvery ticks
+R.advance(config.Streaming.coldPollEvery * config.Streaming.tickInterval + 4000)
 check('poussé puis immobile → snapshot demandé', Saver.stats.snapshots > snaps2, Saver.stats.snapshots - snaps2)
 check('position mise à jour', math.abs(someLive.x - e.x) < 0.01)
 
@@ -299,7 +320,7 @@ check('position mise à jour', math.abs(someLive.x - e.x) < 0.01)
 R.addPlayer(9, someLive.x + 10.0, someLive.y) -- le joueur 1 (à 2 m) reste propriétaire réseau
 local snaps3 = Saver.stats.snapshots
 R.clientSends(9, 'qbx_persistence:server:snapshot', e.netId, 'exit', { props = { plate = e.plate, model = e.model, color1 = 1 } })
-R.advance(100)
+R.advance(600)
 check('snapshot d\'un non-propriétaire refusé', Saver.stats.snapshots == snaps3)
 R.removePlayer(9)
 
@@ -318,18 +339,18 @@ R.movePlayer(1, someLive.x + 2.0, someLive.y)
 R.advance(2000)
 R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'damage',
     { props = { plate = e.plate, model = e.model, color1 = 9 }, deform = '5,7,3|4:0.2:0:-0.1' })
-R.advance(100)
+R.advance(600)
 check('déformation : stockée et marquée', (someLive.dirty & Store.D.DEFORM) ~= 0 and (someLive.flags & Store.F.DEFORMED) ~= 0)
 check('déformation : en cache lourd', Store.getHeavy(someLive.id).deform == '5,7,3|4:0.2:0:-0.1')
 R.advance(31000)
 local before = R.db.transactions
 R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'damage',
     { props = { plate = e.plate, model = e.model, color1 = 9 }, deform = '5,7,3|4:0.2:0:-0.1' })
-R.advance(100)
+R.advance(600)
 check('déformation identique : rien à écrire', (someLive.dirty & Store.D.DEFORM) == 0)
 R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'damage',
     { props = { plate = e.plate, model = e.model, color1 = 9 }, deform = false })
-R.advance(100)
+R.advance(600)
 check('réparation : déformation supprimée', (someLive.dirty & Store.D.DEFORM) ~= 0 and (someLive.flags & Store.F.DEFORMED) == 0
     and Store.getHeavy(someLive.id).deform == nil)
 R.advance(31000)
@@ -341,19 +362,19 @@ local function snapCount() return Saver.stats.snapshots end
 -- props invalides
 local c0 = snapCount()
 R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'exit', { props = { plate = e.plate, model = e.model, modEngine = 999 } })
-R.advance(100)
+R.advance(600)
 check('props : index de mod hors bornes rejeté', snapCount() == c0)
 R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'exit', { props = { plate = e.plate, model = e.model, bodyHealth = 99999 } })
-R.advance(100)
+R.advance(600)
 check('props : santé hors bornes rejetée', snapCount() == c0)
 R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'exit', { props = { plate = e.plate, model = e.model, color1 = { 1, 2 } } })
-R.advance(100)
+R.advance(600)
 check('props : couleur mal formée rejetée', snapCount() == c0)
 -- clés inconnues : scalaire conservé, table ignorée
 R.advance(10000)
 R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'exit',
     { props = { plate = e.plate, model = e.model, futureKey = 3, evil = { nested = ('x'):rep(100) }, bodyHealth = 1000.0004 } })
-R.advance(100)
+R.advance(600)
 local heavy = Store.getHeavy(someLive.id)
 check('props : clé inconnue scalaire conservée, table ignorée', heavy.props:find('"futureKey":3', 1, true) ~= nil and heavy.props:find('evil', 1, true) == nil, heavy.props)
 check('props : santé bornée à 1000', heavy.props:find('"bodyHealth":1000', 1, true) ~= nil)
@@ -365,33 +386,38 @@ local c1 = snapCount()
 local oldMax = config.Security.maxPropsSize
 config.Security.maxPropsSize = 2000 -- les bornes de l'assainissement empêchent déjà d'atteindre 16 Ko
 R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'exit', { props = big })
-R.advance(100)
+R.advance(600)
 config.Security.maxPropsSize = oldMax
 check('props : JSON trop gros rejeté', snapCount() == c1)
 -- réponse « request » sans demande en attente
 R.advance(10000)
 local c2 = snapCount()
 R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'request', { props = { plate = e.plate, model = e.model } }, 424242)
-R.advance(100)
+R.advance(600)
 check('snapshot « request » non sollicité ignoré', snapCount() == c2)
 -- rate limit : 30 snapshots d'affilée
 R.advance(20000)
 local c3 = snapCount()
+local rl0 = require('server.security').stats.rateLimited
 for _ = 1, 30 do
     R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'damage', { props = { plate = e.plate, model = e.model } })
 end
-R.advance(100)
+R.advance(600)
 local accepted = snapCount() - c3
-check('rate limit : rafale plafonnée', accepted <= 9 and accepted >= 7, accepted)
+local Sec = require 'server.security'
+-- 30 envoyés : ~8 passent le rate limit (réserve), et la file fusionne les snapshots du même véhicule
+check('rate limit : rafale plafonnée', accepted >= 1 and accepted <= 9, accepted)
+local limited = Sec.stats.rateLimited - rl0
+check('rate limit : ~22 envois sur 30 refusés', limited >= 20 and limited <= 24, limited)
 -- netId invalide / type incorrect
 R.clientSends(1, 'qbx_persistence:server:snapshot', 'abc', 'exit', {})
 R.clientSends(1, 'qbx_persistence:server:applied', 99999999, 1, nil)
-R.advance(100)
+R.advance(600)
 check('entrées mal typées ignorées sans erreur', true)
 -- téléportation
 local logsBefore = #R.logs
 e.x = e.x + 1000.0
-R.advance(2000)
+R.advance(config.Streaming.coldPollEvery * config.Streaming.tickInterval + 2000)
 local found = false
 for i = logsBefore + 1, #R.logs do if R.logs[i]:find('téléporté', 1, true) then found = true end end
 check('téléportation détectée et loguée', found)
@@ -415,31 +441,31 @@ R.exports.qbx_core = { GetPlayer = function(src) return { PlayerData = { citizen
     GetPlayerByCitizenId = function(cid) return { PlayerData = { citizenid = cid, source = 1 } } end }
 local myList
 CreateThread(function() myList = R.callbacks['qbx_persistence:server:getMyVehicles'](1) end)
-R.advance(100)
+R.advance(600)
 check('menu joueur : liste de ses véhicules', type(myList) == 'table' and #myList == 1 and myList[1].id == someLive.id)
 
 -- 18. Panneau staff
 local listRes
 CreateThread(function() listRes = R.callbacks['qbx_persistence:server:admin:list'](1, 0) end)
-R.advance(100)
+R.advance(600)
 check('panneau : liste du chunk', type(listRes) == 'table' and listRes.total > 0 and #listRes.vehicles > 0)
 local frOk
 CreateThread(function() frOk = R.callbacks['qbx_persistence:server:admin:action'](1, someLive.id, 'freeze') end)
-R.advance(100)
+R.advance(600)
 check('panneau : gel', frOk == true and (someLive.flags & Store.F.FROZEN) ~= 0 and R.entities[someLive.entity].frozen == true)
 CreateThread(function() R.callbacks['qbx_persistence:server:admin:action'](1, someLive.id, 'unfreeze') end)
-R.advance(100)
+R.advance(600)
 check('panneau : dégel', (someLive.flags & Store.F.FROZEN) == 0 and R.entities[someLive.entity].frozen == false)
 local badAction
 CreateThread(function() badAction = R.callbacks['qbx_persistence:server:admin:action'](1, someLive.id, 'explode') end)
-R.advance(100)
+R.advance(600)
 check('panneau : action inconnue refusée', badAction == false)
 -- non staff
 local oldAce = IsPlayerAceAllowed
 IsPlayerAceAllowed = function() return false end
 local denied
 CreateThread(function() denied = R.callbacks['qbx_persistence:server:admin:list'](1, 0) end)
-R.advance(100)
+R.advance(600)
 check('panneau : refusé sans permission', denied == false)
 IsPlayerAceAllowed = oldAce
 
@@ -452,7 +478,7 @@ R.advance(3000)
 check('spawn staff persistant', spOk == true and spId and Store.get(spId) ~= nil and (Store.get(spId).flags & Store.F.STAFF) ~= 0, spNet)
 local badSpawn
 CreateThread(function() badSpawn = R.callbacks['qbx_persistence:server:admin:spawn'](1, { model = "x'; DROP TABLE" }) end)
-R.advance(100)
+R.advance(600)
 check('spawn staff : modèle invalide refusé', badSpawn == false)
 
 -- 20. Politique « détruit » : confirmée par l'état serveur
@@ -500,12 +526,12 @@ local de = R.entities[dr.entity]
 dr.deformPristine = true
 R.clientSends(1, 'qbx_persistence:server:snapshot', de.netId, 'exit',
     { props = { plate = de.plate, model = de.model }, deform = '5,7,3|2:0.3:0:0' })
-R.advance(100)
+R.advance(600)
 check('respawn : déformation ré-appliquée non ré-échantillonnée', (Store.getHeavy(dr.id).deform or '') ~= '5,7,3|2:0.3:0:0')
 R.advance(10000)
 R.clientSends(1, 'qbx_persistence:server:snapshot', de.netId, 'damage',
     { props = { plate = de.plate, model = de.model }, deform = '5,7,3|2:0.3:0:0' })
-R.advance(100)
+R.advance(600)
 check('respawn : nouveaux dégâts pris en compte', Store.getHeavy(dr.id).deform == '5,7,3|2:0.3:0:0')
 
 -- 23. Exclusions (shells / intérieurs)
@@ -523,7 +549,7 @@ local skyVeh = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 300
 SetVehicleNumberPlateText(skyVeh, 'SKY00001')
 local exOk, exErr
 CreateThread(function() exOk, exErr = Persist.register(skyVeh, {}) end)
-R.advance(100)
+R.advance(600)
 check('exclusion : enregistrement refusé', exOk == false and exErr == 'excluded_zone', exErr)
 DeleteEntity(skyVeh)
 
@@ -549,7 +575,7 @@ check('exclusion : témoin hors zone persistant', outRec ~= nil)
 -- véhicule persistant conduit dans un shell : persistance retirée, entité conservée
 R.entities[outVeh].x, R.entities[outVeh].y = 4060.0, 4060.0
 R.movePlayer(1, 4058.0, 4060.0)
-R.advance(2000)
+R.advance(4000) -- le tick est étalé sur l'intervalle
 check('exclusion : persistance retirée en entrant dans la zone', Store.get(outRec.id) == nil)
 check('exclusion : entité conservée', DoesEntityExist(outVeh) and Entity(outVeh).state.persistentId == nil)
 
@@ -560,8 +586,33 @@ R.advance(15000)
 for _, rec in pairs(Store.records) do if rec.spawnState == 'live' then bRec = rec break end end
 local bEnt = bRec.entity
 SetEntityRoutingBucket(bEnt, 77)
-R.advance(2000)
+-- bucket changé sans déplacement : relu une lecture froide sur 4
+R.advance(4 * config.Streaming.coldPollEvery * config.Streaming.tickInterval + 2000)
 check('exclusion : bucket exclu → persistance retirée', Store.get(bRec.id) == nil and DoesEntityExist(bEnt))
+
+-- 24. Lissage : une rafale de snapshots modifiés est traitée à la cadence configurée
+config.Save.fullIngestPerSecond = 2
+R.movePlayer(1, 120.0, 120.0)
+R.advance(15000)
+local burst = {}
+for _, rec in pairs(Store.records) do
+    -- à portée de rapport (≤ 60 m du joueur)
+    if rec.spawnState == 'live' and #burst < 8 and (rec.x - 120) ^ 2 + (rec.y - 120) ^ 2 < 50 * 50 then
+        burst[#burst + 1] = rec
+    end
+end
+local done0 = Saver.stats.snapshots
+for i, rec in ipairs(burst) do
+    local be = R.entities[rec.entity]
+    R.clientSends(1, 'qbx_persistence:server:snapshot', be.netId, 'damage',
+        { props = { plate = be.plate, model = be.model, color1 = 100 + i } })
+end
+R.advance(1100)
+local after1s = Saver.stats.snapshots - done0
+check('lissage : ~2 snapshots modifiés traités par seconde', after1s >= 1 and after1s <= 3, after1s)
+R.advance(5000)
+check('lissage : toute la rafale traitée ensuite', Saver.stats.snapshots - done0 == #burst, Saver.stats.snapshots - done0)
+config.Save.fullIngestPerSecond = 20
 
 print(('Streamer : dernier tick %.3f ms, max %.3f ms, file max %d'):format(
     Streamer.stats.lastTickMs, Streamer.stats.maxTickMs, Streamer.stats.queuePeak))

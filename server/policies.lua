@@ -112,9 +112,13 @@ end
 function Policies.checkAbandoned()
     if cfg.abandonDays <= 0 then return 0 end
     local limit = os.time() - cfg.abandonDays * 86400
+    -- parcours par id (pas de pairs : on peut céder la main sans risque), étalé :
+    -- 200 ids toutes les 100 ms → 20 000 véhicules examinés en ~10 s
     local list = {}
-    for _, rec in pairs(Store.records) do
-        if rec.spawnState == 'data' and rec.lastInteraction > 0 and rec.lastInteraction < limit
+    for id = 1, Store.maxId do
+        if id % 200 == 0 then Wait(100) end
+        local rec = Store.records[id]
+        if rec and rec.spawnState == 'data' and rec.lastInteraction > 0 and rec.lastInteraction < limit
             and (rec.vehicleId or cfg.abandonStaff) and not U.hasFlag(rec.flags, F.TEST) then
             list[#list + 1] = rec
         end

@@ -99,7 +99,11 @@ end
 -- JSON canonique : clés triées, nombres formatés de façon stable.
 -- Deux tables identiques donnent toujours la même chaîne → hash fiable pour
 -- la sauvegarde delta (json.encode ne garantit pas l'ordre des clés).
+-- Optimisé : tri natif des clés (sans comparateur), échappement seulement si nécessaire.
 -------------------------------------------------------------------------------
+local find, format, concat, sort, mtype, floor = string.find, string.format, table.concat, table.sort, math.type, math.floor
+local HUGE = math.huge
+
 local escapes = {
     ['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f',
     ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t',
@@ -110,84 +114,168 @@ local function escapeChar(c)
 end
 
 local function encodeString(s)
+    if not find(s, '[%c"\\]') then return '"' .. s .. '"' end
     return '"' .. s:gsub('[%c"\\]', escapeChar) .. '"'
 end
 
 local function encodeNumber(n)
-    if n ~= n or n == math.huge or n == -math.huge then return '0' end
-    if math.type(n) == 'integer' then return tostring(n) end
-    if n == math.floor(n) and math.abs(n) < 1e15 then return ('%d'):format(n) end
-    return ('%.6g'):format(n)
+    if mtype(n) == 'integer' then return tostring(n) end
+    if n ~= n or n == HUGE or n == -HUGE then return '0' end
+    if n == floor(n) and n < 1e15 and n > -1e15 then return format('%d', n) end
+    return format('%.6g', n)
 end
-
-local function isSequence(t)
-    local count = 0
-    for k in pairs(t) do
-        if math.type(k) ~= 'integer' or k < 1 then return false end
-        count = count + 1
-    end
-    for i = 1, count do
-        if t[i] == nil then return false end
-    end
-    return true
-end
-
-local function sortByKey(a, b) return a[1] < b[1] end
 
 local encodeValue
 
-local function encodeTable(t, buf, depth)
-    if depth > 16 then buf[#buf + 1] = 'null' return end
-    if next(t) == nil then buf[#buf + 1] = '{}' return end
+local function encodeTable(t, buf, n, depth)
+    if depth > 16 then n = n + 1 buf[n] = 'null' return n end
 
-    if isSequence(t) then
-        buf[#buf + 1] = '['
-        for i = 1, #t do
-            if i > 1 then buf[#buf + 1] = ',' end
-            encodeValue(t[i], buf, depth + 1)
+    -- tableau séquentiel 1..len sans trou ni autre clé
+    local len = #t
+    if len > 0 then
+        local count = 0
+        for _ in pairs(t) do count = count + 1 end
+        if count == len then
+            n = n + 1 buf[n] = '['
+            for i = 1, len do
+                if i > 1 then n = n + 1 buf[n] = ',' end
+                n = encodeValue(t[i], buf, n, depth + 1)
+            end
+            n = n + 1 buf[n] = ']'
+            return n
         end
-        buf[#buf + 1] = ']'
-        return
     end
 
-    local list = {}
-    for k, v in pairs(t) do
+    -- objet : clés converties en chaînes puis triées
+    local keys, kn, numKeys = {}, 0, nil
+    for k in pairs(t) do
         local kt = type(k)
-        if kt == 'string' or kt == 'number' then
-            list[#list + 1] = { tostring(k), v }
+        if kt == 'string' then
+            kn = kn + 1 keys[kn] = k
+        elseif kt == 'number' then
+            local ks = tostring(k)
+            numKeys = numKeys or {}
+            numKeys[ks] = k
+            kn = kn + 1 keys[kn] = ks
         end
     end
-    table.sort(list, sortByKey)
+    if kn == 0 then n = n + 1 buf[n] = '{}' return n end
+    sort(keys)
 
-    buf[#buf + 1] = '{'
-    for i = 1, #list do
-        if i > 1 then buf[#buf + 1] = ',' end
-        buf[#buf + 1] = encodeString(list[i][1])
-        buf[#buf + 1] = ':'
-        encodeValue(list[i][2], buf, depth + 1)
+    n = n + 1 buf[n] = '{'
+    for i = 1, kn do
+        local ks = keys[i]
+        if i > 1 then n = n + 1 buf[n] = ',' end
+        n = n + 1 buf[n] = encodeString(ks)
+        n = n + 1 buf[n] = ':'
+        local orig = numKeys and numKeys[ks]
+        n = encodeValue(t[orig ~= nil and orig or ks], buf, n, depth + 1)
     end
-    buf[#buf + 1] = '}'
+    n = n + 1 buf[n] = '}'
+    return n
 end
 
-encodeValue = function(v, buf, depth)
+encodeValue = function(v, buf, n, depth)
     local t = type(v)
-    if t == 'table' then
-        encodeTable(v, buf, depth)
-    elseif t == 'string' then
-        buf[#buf + 1] = encodeString(v)
-    elseif t == 'number' then
-        buf[#buf + 1] = encodeNumber(v)
-    elseif t == 'boolean' then
-        buf[#buf + 1] = v and 'true' or 'false'
-    else
-        buf[#buf + 1] = 'null'
-    end
+    if t == 'table' then return encodeTable(v, buf, n, depth) end
+    n = n + 1
+    if t == 'string' then buf[n] = encodeString(v)
+    elseif t == 'number' then buf[n] = encodeNumber(v)
+    elseif t == 'boolean' then buf[n] = v and 'true' or 'false'
+    else buf[n] = 'null' end
+    return n
 end
 
 function U.canonicalJson(value)
     local buf = {}
-    encodeValue(value, buf, 0)
-    return table.concat(buf)
+    encodeValue(value, buf, 0, 0)
+    return concat(buf)
+end
+
+-------------------------------------------------------------------------------
+-- Empreinte rapide (détection de changement sans sérialiser) :
+-- somme, indépendante de l'ordre, d'un mélange entier (clé, valeur) par entrée.
+-- Les nombres sont arrondis au centième (bruit flottant ignoré).
+-- Renvoie nil si la structure est trop grosse / trop profonde (→ traitement complet).
+-- Une collision ne peut que faire ignorer un changement, jamais injecter de donnée.
+-------------------------------------------------------------------------------
+local strHashCache, strHashCount = {}, 0
+
+local function rawStrHash(s)
+    local h = 2166136261
+    for i = 1, #s do
+        h = ((h ~ s:byte(i)) * 16777619) & 0xFFFFFFFF
+    end
+    return h
+end
+
+--- Hash mis en cache : réservé aux NOMS de clés (ensemble petit et stable), pour que
+--- le cache ne grossisse pas avec les valeurs (plaques…) et ne soit jamais réalloué en jeu.
+local function strHash(s)
+    local h = strHashCache[s]
+    if h then return h end
+    h = rawStrHash(s)
+    if strHashCount < 1024 then
+        strHashCache[s] = h
+        strHashCount = strHashCount + 1
+    end
+    return h
+end
+
+local function mix(a, b)
+    local h = ((a ~ (b * 0x9E3779B1)) * 0x85EBCA6B) & 0xFFFFFFFF
+    return (h ~ (h >> 13)) & 0xFFFFFFFF
+end
+
+local fpValue
+
+local function numHash(tag, v)
+    if v ~= v or v == HUGE or v == -HUGE then return 0x7FF end
+    if v > 1e12 or v < -1e12 then return mix(tag, rawStrHash(tostring(v))) end
+    return mix(tag, floor(v * 100 + 0.5) & 0xFFFFFFFF)
+end
+
+local function fpTable(t, depth, budget)
+    if depth > 4 then return nil end
+    local acc = 0x1234567
+    for k, v in pairs(t) do
+        budget[1] = budget[1] - 1
+        if budget[1] < 0 then return nil end
+        local kt = type(k)
+        local kh
+        if kt == 'string' then
+            if #k > 64 then return nil end
+            kh = strHash(k)
+        elseif kt == 'number' then
+            kh = numHash(0x51, k)
+        else
+            return nil
+        end
+        local vh = fpValue(v, depth, budget)
+        if not vh then return nil end
+        acc = (acc + mix(kh, vh)) & 0xFFFFFFFF
+    end
+    return acc
+end
+
+fpValue = function(v, depth, budget)
+    local t = type(v)
+    if t == 'number' then
+        return numHash(0x4E, v)
+    elseif t == 'string' then
+        if #v > 64 then return nil end
+        return mix(0x53, rawStrHash(v))
+    elseif t == 'boolean' then
+        return v and 0x7472 or 0x6661
+    elseif t == 'table' then
+        local h = fpTable(v, depth + 1, budget)
+        return h and mix(0x54, h) or nil
+    end
+    return nil
+end
+
+function U.fingerprint(value, maxEntries)
+    return fpValue(value, 0, { maxEntries or 300 })
 end
 
 return U

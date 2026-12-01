@@ -114,6 +114,7 @@ function Persist.register(entity, opts)
         rec.netId = NetworkGetNetworkIdFromEntity(entity)
         rec.spawnState = 'live'
         rec.applied = true
+        rec.activeSinceSnap = true
         Spawner.protect(entity)
         Entity(entity).state:set('persistentId', id, true)
         if U.hasFlag(flags, F.FROZEN) then FreezeEntityPosition(entity, true) end

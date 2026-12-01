@@ -29,8 +29,14 @@ local Store = {
     byEntity = {},    -- entity -> id (véhicules en jeu)
     live = {},        -- id -> entity
     liveCount = 0,
+    -- véhicules en jeu répartis en tranches (lecture étalée des véhicules garés)
+    coldEvery = math.max(config.Streaming.coldPollEvery or 8, 1),
+    liveSlices = {},  -- tranche -> { [id] = true }
+    liveSlot = {},    -- id -> tranche
+    hot = {},         -- id -> true (véhicules en mouvement, relus à chaque tick)
     chunks = {},      -- bucket -> chunkKey -> { ids = {[id]=true}, count, version }
     chunkVersion = 0, -- compteur global (signature rapide)
+    maxId = 0,        -- plus grand id chargé (parcours étalé sans pairs)
 }
 
 -- Bits de la colonne flags
@@ -114,6 +120,7 @@ function Store.add(rec)
     rec.bucket = rec.bucket or 0
 
     if not Store.records[rec.id] then Store.count = Store.count + 1 end
+    if rec.id > Store.maxId then Store.maxId = rec.id end
     Store.records[rec.id] = rec
     Store.byPlate[rec.plate] = rec.id
     if rec.vehicleId then Store.byVehicleId[rec.vehicleId] = rec.id end
@@ -169,7 +176,14 @@ function Store.setLive(rec, entity)
     if rec.entity and rec.entity ~= entity then
         Store.byEntity[rec.entity] = nil
     end
-    if not Store.live[rec.id] then Store.liveCount = Store.liveCount + 1 end
+    if not Store.live[rec.id] then
+        Store.liveCount = Store.liveCount + 1
+        local slot = rec.id % Store.coldEvery
+        local set = Store.liveSlices[slot]
+        if not set then set = {} Store.liveSlices[slot] = set end
+        set[rec.id] = true
+        Store.liveSlot[rec.id] = slot
+    end
     rec.entity = entity
     Store.live[rec.id] = entity
     Store.byEntity[entity] = rec.id
@@ -180,7 +194,12 @@ function Store.clearLive(rec)
     if Store.live[rec.id] then
         Store.live[rec.id] = nil
         Store.liveCount = Store.liveCount - 1
+        local slot = Store.liveSlot[rec.id]
+        if slot and Store.liveSlices[slot] then Store.liveSlices[slot][rec.id] = nil end
+        Store.liveSlot[rec.id] = nil
     end
+    Store.hot[rec.id] = nil
+    rec.hot = nil
     rec.entity, rec.netId, rec.applied, rec.applyToken, rec.applyOwner = nil, nil, nil, nil, nil
 end
 
@@ -237,8 +256,10 @@ local function evict()
     local scanned = 0
     while heavy.size > max and node and scanned < 64 do
         local prev = node.prev
-        if not isPinned(node.id) then
-            unlink(node)
+        unlink(node)
+        if isPinned(node.id) then
+            pushFront(node) -- épinglé : remonte en tête, le prochain passage ne le revoit pas
+        else
             heavy.map[node.id] = nil
             heavy.size = heavy.size - 1
         end

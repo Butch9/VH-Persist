@@ -81,5 +81,10 @@ else
     echo "ignoré : aucun serveur MariaDB local accessible"
 fi
 
+if [ "${RESMON:-0}" = "1" ]; then
+    echo "== resmon simulé (3 exécutions par scénario)"
+    lua5.4 tools/resmon_sim.lua | tail -15
+fi
+
 if [ $fail -eq 0 ]; then echo "OK"; else echo "ÉCHEC"; fi
 exit $fail

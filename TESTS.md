@@ -308,3 +308,26 @@ Corrections issues de cette vérification (à re-tester en jeu en priorité) :
 - **Retrait de persistance** (`/unpersist`, panneau, exclusion) : le véhicule est dégelé.
   ▶ `/pspawn` gelé + persistant, puis « Retirer la persistance » → ✔ le véhicule peut de nouveau bouger.
 - **Assainissement** : `plate` et `model` sont aussi validés (types et tailles).
+
+---
+
+## Performances resmon (cibles : repos 0.00, actions ≤ 0.02)
+
+Mesures hors jeu et contreparties : `docs/RESMON.md`. En jeu, F8 → `resmon 1`, colonne de `qbx_persistence`.
+Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profiler record 500` puis `profiler view`).
+
+### R.1 Client au repos
+- ▶ À pied, puis en voiture **non** persistante, puis passager. ✔ `0.00` en permanence.
+- ▶ Conducteur d'un véhicule persistant, moteur allumé. ✔ `0.00` (au plus 0.01 ponctuel).
+
+### R.2 Client en action
+- ▶ `/ploadtest 400` puis s'éloigner (> 300 m) et revenir au milieu. ✔ ≤ `0.02` pendant le chargement (≈ 10 s pour 80 véhicules).
+- ▶ Descendre d'un véhicule accidenté. ✔ pic ≤ `0.02`.
+- ▶ Fusillade près de véhicules. ✔ ≤ `0.02`.
+
+### R.3 Serveur
+- ▶ 0 joueur, 5 000 véhicules (`/ploadtest` sur plusieurs zones puis déconnexion). ✔ `0.00`.
+- ▶ Charge réelle (soirée) : relever `/pprofile` toutes les 15 min.
+  ✔ « dernier tick » < 1 ms, file des snapshots modifiés qui revient à 0, aucune alerte.
+- ▶ Si le serveur dépasse la cible lors de gros déplacements de groupe : baisser `Streaming.spawnBudget` (4 → 2),
+  noter le délai d'apparition observé.

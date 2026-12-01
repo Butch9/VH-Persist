@@ -20,7 +20,7 @@ local Saver = {
     onSnapshot = nil, -- function(rec, entity, extra) : branchée par server/policies.lua
     dirtySet = {},  -- id -> true
     dirtyCount = 0,
-    stats = { flushes = 0, lastFlushMs = 0, lastFlushRecords = 0, lastFlushQueries = 0, failures = 0, snapshots = 0, unchanged = 0 },
+    stats = { flushes = 0, lastFlushMs = 0, lastFlushRecords = 0, lastFlushQueries = 0, failures = 0, snapshots = 0, unchanged = 0, fastPath = 0 },
 }
 
 -- Nombre max de records par transaction (évite les transactions géantes)
@@ -85,9 +85,17 @@ end
 
 --- Construit les lots de requêtes à partir des records sales et vide le set.
 --- Renvoie { { queries = {...}, recs = { {rec, bits}, ... } }, ... }
-local function collectBatches()
+--- slices = true : on cède la main toutes les 25 fiches (flush périodique, sans pic)
+local function collectBatches(slices)
     local batches, current = {}, nil
-    for id in pairs(Saver.dirtySet) do
+    -- copie des ids : le set peut être modifié pendant qu'on cède la main
+    local ids, n = {}, 0
+    for id in pairs(Saver.dirtySet) do n = n + 1 ids[n] = id end
+    Saver.dirtySet = {}
+    Saver.dirtyCount = 0
+    for i = 1, n do
+        if slices and i % 20 == 0 then Wait(100) end -- 200 fiches/s : pas de pic visible
+        local id = ids[i]
         local rec = Store.records[id]
         if rec and not rec.removed and rec.dirty ~= 0 then
             if not current or #current.recs >= BATCH_RECORDS then
@@ -96,12 +104,15 @@ local function collectBatches()
             end
             local bits = rec.dirty
             rec.dirty = 0
+            -- re-marqué pendant qu'on cédait la main : retiré du nouveau set (traité ici)
+            if Saver.dirtySet[id] then
+                Saver.dirtySet[id] = nil
+                Saver.dirtyCount = Saver.dirtyCount - 1
+            end
             Saver.buildQueries(rec, bits, current.queries)
             current.recs[#current.recs + 1] = { rec, bits }
         end
     end
-    Saver.dirtySet = {}
-    Saver.dirtyCount = 0
     return batches
 end
 
@@ -110,11 +121,11 @@ local flushing = false
 local doFlush
 
 --- Flush par lots (bloquant). En cas d'échec, les bits sont restaurés.
-function Saver.flush()
+function Saver.flush(slices)
     if flushing then return false end
     if Saver.dirtyCount == 0 then return true end
     flushing = true
-    local ok, res = pcall(doFlush)
+    local ok, res = pcall(doFlush, slices)
     flushing = false
     if not ok then
         U.warn('flush : %s', tostring(res))
@@ -123,9 +134,9 @@ function Saver.flush()
     return res
 end
 
-doFlush = function()
+doFlush = function(slices)
     local t0 = U.nowMs()
-    local batches = collectBatches()
+    local batches = collectBatches(slices)
     local records, queries, allOk = 0, 0, true
 
     for i = 1, #batches do
@@ -164,7 +175,7 @@ function Saver.start()
     CreateThread(function()
         while true do
             Wait(config.Save.flushInterval * 1000)
-            Saver.flush()
+            Saver.flush(true) -- découpé : pas de pic
         end
     end)
 end
@@ -204,65 +215,107 @@ end
 Saver.ensureHeavy = ensureHeavy
 
 local interactionReasons = { exit = true, engine = true }
+local floor = math.floor
 
---- payload = { props = table, extra = table|nil, deform = string|false|nil }
-function Saver.ingest(src, rec, entity, reason, payload)
-    local props, why = Security.sanitizeProps(payload.props)
+--- Partie « props » complète : assainissement, contrôles, sérialisation canonique, delta.
+--- Renvoie les bits sales, ou nil + raison si le snapshot est rejeté.
+local function ingestProps(src, rec, entity, rawProps, fuel, mileage)
+    local props, why = Security.sanitizeProps(rawProps)
     if not props then
         Security.strike(src, 'props-invalid', ('véhicule %s : %s'):format(rec.id, tostring(why)))
-        return false, 'bad_payload'
+        return nil, 'bad_payload'
     end
-
-    -- Cohérence plaque / modèle avec ce que le serveur sait (le serveur lit aussi la plaque réelle)
     local plate = U.normalizePlate(props.plate)
-    local serverPlate = U.normalizePlate(GetVehicleNumberPlateText(entity))
-    if plate ~= rec.plate or (serverPlate and serverPlate ~= '' and serverPlate ~= rec.plate) then
-        Security.strike(src, 'incoherence', ('véhicule %s : plaque rapportée %s / en jeu %s ≠ %s'):format(
-            rec.id, tostring(plate), tostring(serverPlate), rec.plate))
-        return false, 'plate_mismatch'
+    if plate ~= rec.plate then
+        Security.strike(src, 'incoherence', ('véhicule %s : plaque rapportée %s ≠ %s'):format(rec.id, tostring(plate), rec.plate))
+        return nil, 'plate_mismatch'
     end
-    if U.toSigned32(props.model) ~= rec.hash or U.toSigned32(GetEntityModel(entity)) ~= rec.hash then
+    if U.toSigned32(props.model) ~= rec.hash then
         Security.strike(src, 'incoherence', ('véhicule %s : modèle rapporté %s ≠ %s'):format(rec.id, tostring(props.model), rec.hash))
-        return false, 'model_mismatch'
+        return nil, 'model_mismatch'
     end
     props.model = rec.hash
     props.plate = rec.plate
-
     -- Carburant : la valeur serveur (statebag) fait foi si l'adaptateur en fournit une
-    local fuel = Bridge.fuel.get(entity)
     if fuel then props.fuelLevel = U.round(fuel, 1) end
 
+    local json = U.canonicalJson({ p = props, x = { mileage = mileage } })
+    if #json > config.Security.maxPropsSize then
+        Security.strike(src, 'props-too-large', ('véhicule %s : %d octets'):format(rec.id, #json))
+        return nil, 'too_large'
+    end
+    local hash = GetHashKey(json)
+    if hash == rec.propsHash then return 0 end
+
+    local heavy = ensureHeavy(rec)
+    if rec.removed then return nil, 'removed' end
+    rec.propsHash = hash
+    heavy.props = json
+    Store.putHeavy(rec.id, heavy)
+    return D.PROPS | D.META
+end
+
+--- Empreinte du snapshot (props brutes + carburant serveur + kilométrage).
+local function snapshotFingerprint(payload, entity)
     local extra = type(payload.extra) == 'table' and payload.extra or {}
     local mileage = type(extra.mileage) == 'number' and extra.mileage >= 0 and extra.mileage < 1e8
         and U.round(extra.mileage, 1) or nil
-    local stored = { p = props, x = { mileage = mileage } }
-    local json = U.canonicalJson(stored)
-    if #json > config.Security.maxPropsSize then
-        Security.strike(src, 'props-too-large', ('véhicule %s : %d octets'):format(rec.id, #json))
-        return false, 'too_large'
+    local fuel = Bridge.fuel.get(entity)
+    local fp = U.fingerprint(payload.props)
+    if fp then
+        fp = (fp + (fuel and floor(fuel * 10) or 0) * 31 + (mileage and floor(mileage) or 0) * 131) & 0xFFFFFFFF
     end
-    local hash = GetHashKey(json)
+    return fp, extra, mileage, fuel
+end
+
+--- payload = { props = table, extra = table|nil, deform = string|false|nil }
+--- pre = résultat de snapshotFingerprint déjà calculé (évite un double calcul), optionnel
+function Saver.ingest(src, rec, entity, reason, payload, pre)
+    local rawProps = payload.props
+    if type(rawProps) ~= 'table' then
+        Security.strike(src, 'props-invalid', ('véhicule %s : props absentes'):format(rec.id))
+        return false, 'bad_payload'
+    end
+
+    -- Contrôles serveur (natifs) : la plaque et le modèle réels de l'entité
+    local serverPlate = U.normalizePlate(GetVehicleNumberPlateText(entity))
+    if (serverPlate and serverPlate ~= '' and serverPlate ~= rec.plate) or U.toSigned32(GetEntityModel(entity)) ~= rec.hash then
+        Security.strike(src, 'incoherence', ('véhicule %s : plaque/modèle en jeu %s ≠ %s'):format(rec.id, tostring(serverPlate), rec.plate))
+        return false, 'plate_mismatch'
+    end
+
+    -- Chemin rapide : empreinte identique au dernier snapshot accepté → rien à
+    -- assainir ni à sérialiser (cas de loin le plus fréquent).
+    local fp, extra, mileage, fuel
+    if pre then
+        fp, extra, mileage, fuel = pre[1], pre[2], pre[3], pre[4]
+    else
+        fp, extra, mileage, fuel = snapshotFingerprint(payload, entity)
+    end
 
     local bits = 0
-    local heavy = ensureHeavy(rec)
-    if rec.removed then return false, 'removed' end
-
-    Saver.stats.snapshots = Saver.stats.snapshots + 1
-    if hash ~= rec.propsHash then
-        rec.propsHash = hash
-        heavy.props = json
-        Store.putHeavy(rec.id, heavy)
-        bits = bits | D.PROPS | D.META
+    if fp and fp == rec.propsFp then
+        Saver.stats.fastPath = Saver.stats.fastPath + 1
+    else
+        local b, why = ingestProps(src, rec, entity, rawProps, fuel, mileage)
+        if not b then return false, why end
+        bits = bits | b
+        rec.propsFp = fp
     end
+    Saver.stats.snapshots = Saver.stats.snapshots + 1
 
     -- Déformation : nil = non mesurée (inchangée), false = intacte, string = déformée.
     -- Après un respawn, seule une mesure suivant de nouveaux dégâts est prise en compte.
     if reason == 'damage' then rec.deformPristine = nil end
-    if payload.deform ~= nil and not rec.deformPristine then
-        local deform, dwhy = Security.sanitizeDeform(payload.deform)
+    local rawDeform = payload.deform
+    if rawDeform ~= nil and not rec.deformPristine and rawDeform ~= rec.lastRawDeform then
+        local deform, dwhy = Security.sanitizeDeform(rawDeform)
         if deform == nil then
             Security.strike(src, 'deform-invalid', ('véhicule %s : %s'):format(rec.id, tostring(dwhy)))
         else
+            rec.lastRawDeform = rawDeform
+            local heavy = ensureHeavy(rec)
+            if rec.removed then return false, 'removed' end
             local dhash = deform and GetHashKey(deform) or 0
             if dhash ~= (rec.deformHash or 0) then
                 rec.deformHash = dhash
@@ -288,6 +341,7 @@ function Saver.ingest(src, rec, entity, reason, payload)
         bits = bits | D.META
     end
 
+    rec.activeSinceSnap = nil
     if bits ~= 0 then Saver.markDirty(rec, bits) else Saver.stats.unchanged = Saver.stats.unchanged + 1 end
     if Saver.onSnapshot then Saver.onSnapshot(rec, entity, extra) end
     U.debug('snapshot %s (%s) de %s : bits=%d', rec.id, reason, src, bits)
@@ -295,16 +349,131 @@ function Saver.ingest(src, rec, entity, reason, payload)
 end
 
 -------------------------------------------------------------------------------
+-- Réception cadencée : un snapshot inchangé (empreinte identique) est traité tout
+-- de suite (quasi gratuit) ; un snapshot modifié (assainissement + sérialisation,
+-- le plus coûteux) passe par une file traitée à Save.fullIngestPerSecond, pour
+-- qu'une rafale (20 joueurs qui descendent en même temps) ne crée pas de pic.
+-------------------------------------------------------------------------------
+local ingestQueue, queuedByRec, queueHead = {}, {}, 1
+local MAX_QUEUE = 500
+local processIngestQueue
+
+function Saver.queueSize()
+    return #ingestQueue - queueHead + 1
+end
+
+--- Un snapshot de ce véhicule attend-il son traitement ?
+function Saver.isQueued(rec)
+    return queuedByRec[rec.id] ~= nil
+end
+
+--- Traite toute la file immédiatement (arrêt de la ressource).
+function Saver.drainQueue()
+    local rate = config.Save.fullIngestPerSecond
+    config.Save.fullIngestPerSecond = 1e9 -- plus de cadence : tout de suite
+    local guard = 0
+    while queueHead <= #ingestQueue and guard < 100000 do
+        processIngestQueue()
+        guard = guard + 1
+    end
+    config.Save.fullIngestPerSecond = rate
+end
+
+--- Point d'entrée réseau (déjà validé). Renvoie true si le snapshot est accepté.
+--- Tout passe par la file : une rafale reçue dans la même image (20 joueurs qui
+--- descendent ensemble, réponses au restart…) n'est pas traitée d'un bloc.
+function Saver.submit(src, rec, entity, reason, payload)
+    if type(payload.props) ~= 'table' then
+        Security.strike(src, 'props-invalid', ('véhicule %s : props absentes'):format(rec.id))
+        return false
+    end
+    local item = queuedByRec[rec.id]
+    if item then
+        -- un snapshot plus récent du même véhicule remplace celui en attente
+        item.src, item.entity, item.payload, item.pre = src, entity, payload, nil
+        if reason == 'damage' or not item.reason then item.reason = reason end
+        if reason == 'exit' or reason == 'engine' then item.reason = reason end
+        return true
+    end
+    if Saver.queueSize() >= MAX_QUEUE then return false end
+    item = { src = src, rec = rec, entity = entity, reason = reason, payload = payload }
+    queuedByRec[rec.id] = item
+    ingestQueue[#ingestQueue + 1] = item
+    return true
+end
+
+-- Cadences : snapshots inchangés (empreinte identique, quasi gratuits) traités jusqu'à
+-- FAST_PER_PASS par passage ; snapshots modifiés à Save.fullIngestPerSecond.
+local PASS_MS = 100
+local FAST_PER_PASS = 3
+local fullTokens = 0
+
+processIngestQueue = function()
+    local fullRate = math.max(config.Save.fullIngestPerSecond or 2, 0.1)
+    fullTokens = math.min(fullTokens + fullRate * PASS_MS / 1000, 1)
+    local fast = 0
+    while queueHead <= #ingestQueue and fast < FAST_PER_PASS do
+        local item = ingestQueue[queueHead]
+        local rec = item.rec
+        if rec.removed or rec.entity ~= item.entity or not DoesEntityExist(item.entity) then
+            -- véhicule disparu entre-temps : snapshot abandonné
+            ingestQueue[queueHead] = nil
+            queueHead = queueHead + 1
+            if queuedByRec[rec.id] == item then queuedByRec[rec.id] = nil end
+        else
+            if not item.pre then item.pre = { snapshotFingerprint(item.payload, item.entity) } end
+            local isFast = item.pre[1] and item.pre[1] == rec.propsFp
+            if not isFast then
+                if fullTokens < 1 then break end -- modifié : attend son tour (ordre conservé)
+                fullTokens = fullTokens - 1
+            end
+            ingestQueue[queueHead] = nil
+            queueHead = queueHead + 1
+            if queuedByRec[rec.id] == item then queuedByRec[rec.id] = nil end
+            local ok, err = pcall(Saver.ingest, item.src, rec, item.entity, item.reason, item.payload, item.pre)
+            if not ok then U.warn('snapshot %s : %s', rec.id, tostring(err)) end
+            if isFast then fast = fast + 1 else break end -- au plus un modifié par passage
+        end
+    end
+    if queueHead > #ingestQueue and queueHead > 1 then ingestQueue, queueHead = {}, 1 end
+end
+
+CreateThread(function()
+    while true do
+        Wait(PASS_MS)
+        if queueHead <= #ingestQueue then processIngestQueue() end
+    end
+end)
+
+-------------------------------------------------------------------------------
 -- Demande de snapshot au propriétaire réseau (bloquant, avec timeout)
 -------------------------------------------------------------------------------
 local pending = {}
 local reqSeq = 0
+
+-- Étalement par joueur : au plus Save.requestsPerSecond demandes par seconde
+local ownerNext = {}
+local requestGap = math.floor(1000 / math.max(config.Save.requestsPerSecond or 6, 1))
+
+AddEventHandler('playerDropped', function()
+    ownerNext[tonumber(source)] = nil
+end)
 
 function Saver.requestSnapshot(rec, timeout)
     local entity = rec.entity
     if not entity or not DoesEntityExist(entity) then return false end
     local owner = NetworkGetEntityOwner(entity)
     if not owner or owner <= 0 then return false end
+
+    local now = GetGameTimer()
+    local slot = math.max(now, ownerNext[owner] or 0)
+    ownerNext[owner] = slot + requestGap
+    if slot > now then
+        Wait(slot - now)
+        entity = rec.entity
+        if rec.removed or not entity or not DoesEntityExist(entity) then return false end
+        if NetworkGetEntityOwner(entity) ~= owner then return false end
+    end
 
     reqSeq = reqSeq % 0x7FFFFFFF + 1
     local reqId = reqSeq
@@ -334,6 +503,14 @@ function Saver.resolveRequest(src, reqId, recId, ok)
     if not req or req.src ~= src or req.id ~= recId then return end
     pending[reqId] = nil
     req.p:resolve(ok)
+end
+
+--- Faut-il demander un snapshot au client pour ce véhicule (despawn, restart) ?
+function Saver.wantsSnapshot(rec)
+    local mode = config.Save.despawnSnapshot
+    if mode == 'never' then return false end
+    if mode == 'always' then return true end
+    return rec.activeSinceSnap == true -- 'active'
 end
 
 --- Sauvegarde un véhicule en jeu : snapshot client si possible, sinon état serveur.

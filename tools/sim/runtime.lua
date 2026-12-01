@@ -13,7 +13,8 @@ local R = { now = 0, threads = {}, events = {}, netEvents = {}, clientEvents = {
 -------------------------------------------------------------------------------
 function CreateThread(fn)
     local co = coroutine.create(fn)
-    R.threads[#R.threads + 1] = { co = co, wakeAt = R.now }
+    local info = debug.getinfo(2, 'Sl')
+    R.threads[#R.threads + 1] = { co = co, wakeAt = R.now, origin = info and (info.short_src .. ':' .. (info.currentline or 0)) }
 end
 Citizen = { CreateThread = CreateThread }
 
@@ -122,6 +123,8 @@ end
 function R.addPlayer(src, x, y, z)
     local ped = newEntity('ped', x, y, z or 30.0)
     R.players[src] = { ped = ped.handle, bucket = 0 }
+    source = src
+    TriggerEvent('playerJoining', src)
     return ped
 end
 

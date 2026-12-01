@@ -80,12 +80,15 @@ local function applyLoop(rec, entity, heavy)
         if rec.entity ~= entity or rec.removed then return end
         if owner then
             local token = math.random(1, 0x7FFFFFFF)
-            rec.applyToken, rec.applyOwner = token, owner
+            local p = promise.new()
+            rec.applyToken, rec.applyOwner, rec.applyPromise = token, owner, p
             TriggerClientEvent('qbx_persistence:client:apply', owner, netId, token, heavy.props, heavy.deform, rec.flags)
             U.debug('apply %s -> joueur %s (essai %d)', rec.id, owner, attempt)
 
-            local deadline = GetGameTimer() + cfg.applyTimeout
-            while rec.applyToken == token and GetGameTimer() < deadline do Wait(100) end
+            -- attente de l'acquittement sans scruter (résolue par onApplied ou le délai)
+            SetTimeout(cfg.applyTimeout, function() p:resolve(false) end)
+            Citizen.Await(p)
+            if rec.applyPromise == p then rec.applyPromise = nil end
             if rec.entity ~= entity or rec.removed then return end
             if rec.applied then return end
         end
@@ -101,7 +104,8 @@ end
 --- Acquittement client (déjà validé par le handler réseau).
 --- correction = { x, y, z, h } si le client a dû repositionner le véhicule.
 function Spawner.onApplied(rec, entity, correction)
-    rec.applyToken, rec.applyOwner = nil, nil
+    local p = rec.applyPromise
+    rec.applyToken, rec.applyOwner, rec.applyPromise = nil, nil, nil
     rec.applied = true
     rec.spawnState = 'live'
     -- La déformation en jeu est une ré-application approximative de celle stockée :
@@ -115,6 +119,7 @@ function Spawner.onApplied(rec, entity, correction)
     end
     Entity(entity).state:set('qbxp:ready', true, true)
     Spawner.stats.spawned = Spawner.stats.spawned + 1
+    if p then p:resolve(true) end
 end
 
 --- Crée l'entité d'un record. Doit être appelé depuis un thread (bloquant).
@@ -171,7 +176,10 @@ function Spawner.despawn(rec)
     if not entity then return end
     rec.spawnState = 'despawning'
     if DoesEntityExist(entity) then
-        Saver.captureLive(rec, true)
+        Saver.captureLive(rec, Saver.wantsSnapshot(rec) or rec.propsHash == 0)
+        -- snapshot modifié en file (traitement cadencé) : on garde l'entité jusqu'à son traitement
+        local deadline = GetGameTimer() + 20000
+        while Saver.isQueued(rec) and GetGameTimer() < deadline and not rec.removed do Wait(250) end
         if rec.removed then return end
         if rec.propsHash == 0 and rec.entity == entity and DoesEntityExist(entity) then
             -- props jamais reçues (ex. persistance toute récente) : on garde l'entité

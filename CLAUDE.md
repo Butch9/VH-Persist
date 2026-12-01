@@ -10,6 +10,9 @@
   simulation serveur, simulation client, fuzz, SQL réel (si MariaDB local).
 - Tout nouveau comportement doit être couvert par un test dans `tools/` (scénario serveur ou client, fuzz ou SQL),
   et sa checklist en jeu ajoutée à `TESTS.md`.
+- Performances : cibles resmon `0.00` au repos et ≤ `0.02` lors des actions. Tout changement qui touche une boucle,
+  le streamer, la sauvegarde ou le client doit être mesuré avec `RESMON=1 ./tools/check.sh` (docs/RESMON.md) :
+  pas de régression par rapport au tableau du rapport.
 - Mettre à jour `README.md` (config, choix et hypothèses, checklist d'intégration) quand le comportement change.
 
 ## Contraintes du projet

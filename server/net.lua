@@ -64,7 +64,7 @@ RegisterNetEvent('qbx_persistence:server:snapshot', function(netId, reason, payl
         return
     end
 
-    local ok = Saver.ingest(src, rec, entity, reason, payload)
+    local ok = Saver.submit(src, rec, entity, reason, payload)
     if math.type(reqId) == 'integer' then Saver.resolveRequest(src, reqId, rec.id, ok) end
 end)
 

@@ -76,12 +76,20 @@ return {
     ---------------------------------------------------------------------------
     Streaming = {
         tickInterval       = 1500,  -- lecture des positions joueurs (1000–2000 conseillé)
+        -- Le travail d'un tick est découpé en tranches de N ms de CPU, réparties sur
+        -- l'intervalle : pas de pic visible dans resmon. 0.08 ≈ 0,005 ms affiché au repos.
+        sliceBudgetMs      = 0.08,
         spawnRadius        = 150.0, -- un véhicule apparaît si un joueur est plus près que ça
         despawnRadius      = 200.0, -- …et disparaît si plus aucun joueur n'est plus près que ça (hystérésis)
-        moveThreshold      = 8.0,   -- un joueur qui a bougé de moins que ça n'est pas ré-évalué
-        forceEvalEvery     = 10,    -- ré-évaluation forcée tous les N ticks (filet de sécurité)
+        moveThreshold      = 40.0,  -- un joueur qui a bougé de moins que ça n'est pas ré-évalué (spawn à 150 m : marge suffisante)
+        forceEvalEvery     = 40,    -- ré-évaluation forcée tous les N ticks par joueur (filet de sécurité, étalée)
         queueInterval      = 100,   -- fréquence de traitement de la file de spawn
-        spawnBudget        = 4,     -- spawns max par passage de la file
+        spawnBudget        = 4,     -- spawns max par passage de la file (tous joueurs confondus)
+        -- Spawns max par seconde autour d'un même joueur : son client applique les props de
+        -- chaque véhicule qui apparaît (≈ 0,05–0,1 ms chacun). 8/s ≈ 0,01–0,015 ms resmon client.
+        maxSpawnsPerPlayerPerSecond = 8,
+        -- Véhicules garés : position relue un tick sur N (les véhicules en mouvement : à chaque tick)
+        coldPollEvery      = 8,
         maxInflight        = 8,     -- spawns simultanés en cours (attente d'application)
         maxSpawned         = 350,   -- plafond global d'entités persistées en jeu
         maxPerPlayer       = 80,    -- plafond autour d'un même joueur (les plus proches d'abord)
@@ -109,6 +117,18 @@ return {
         -- Déclencheurs côté client
         engineCheckInterval = 1000, -- vérif « moteur coupé », UNIQUEMENT en conduisant un véhicule persistant
         damageDebounce      = 2500, -- regroupe les dégâts successifs en un seul snapshot
+
+        -- Snapshot demandé au propriétaire réseau quand un véhicule disparaît par éloignement
+        -- (et au restart planifié txAdmin) :
+        --   'active' : seulement s'il a été utilisé (déplacé, conduit) depuis son dernier snapshot
+        --              → un véhicule resté garé ne coûte rien (recommandé)
+        --   'always' : toujours ; 'never' : jamais (seul l'état lu par le serveur est sauvé)
+        despawnSnapshot = 'active',
+        -- Demandes de snapshot max par seconde et par joueur (étale la charge client)
+        requestsPerSecond = 6,
+        -- Snapshots MODIFIÉS traités par seconde côté serveur (les inchangés sont immédiats).
+        -- Une rafale est lissée dans le temps au lieu de créer un pic.
+        fullIngestPerSecond = 2,
     },
 
     ---------------------------------------------------------------------------
