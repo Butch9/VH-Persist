@@ -143,6 +143,27 @@ scenario('srv_move64', 'serveur', 'action', '64 joueurs qui roulent (25 m/s) sur
     return P.stop()
 end)
 
+scenario('srv_traffic', 'serveur', 'repos', '64 joueurs immobiles + trafic PNJ (6 véhicules créés/supprimés par seconde, 400 en circulation)', function()
+    local R, P = serverSetup({ parkings = 64, perParking = 30,
+        config = os.getenv('TRAFFIC_TRACK_ALL') and { AntiDupe = { ignorePopulationTypes = {} } } or nil })
+    placePlayers(R, 64, true)
+    -- trafic initial
+    local traffic = {}
+    for i = 1, 400 do traffic[#traffic + 1] = R.spawnTraffic(R.rand() * 6000 - 3000, R.rand() * 9000 - 3000) end
+    R.advance(60000)
+    P.start()
+    for _ = 1, 600 do -- 60 s : 6 créations + 6 suppressions par seconde (renouvellement du trafic)
+        if R.now % 1000 < 100 then
+            for _ = 1, 6 do
+                DeleteEntity(table.remove(traffic, 1))
+                traffic[#traffic + 1] = R.spawnTraffic(R.rand() * 6000 - 3000, R.rand() * 9000 - 3000)
+            end
+        end
+        R.advance(100)
+    end
+    return P.stop()
+end)
+
 scenario('srv_parking400', 'serveur', 'action', 'Un joueur arrive au milieu d\'un parking de 400 véhicules', function()
     local R, P = serverSetup({ parkings = 1, perParking = 400 })
     R.addPlayer(1, 5000.0, 5000.0)

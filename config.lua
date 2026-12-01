@@ -222,6 +222,17 @@ return {
         externalCheckDelay = 3,
     },
 
+    ---------------------------------------------------------------------------
+    -- Anti-doublon : suivi des plaques des véhicules NON persistants en jeu
+    ---------------------------------------------------------------------------
+    AntiDupe = {
+        -- Types de population GTA ignorés (trafic PNJ) : leurs plaques ne sont pas suivies.
+        -- 1 aléatoire permanent, 2 garé, 3 patrouille, 4 scénario, 5 ambiant.
+        -- Les véhicules créés par des scripts (garages, concessions : type 7) restent suivis.
+        -- Mettre {} pour tout suivre (comportement d'origine).
+        ignorePopulationTypes = { 1, 2, 3, 4, 5 },
+    },
+
     Cache = {
         heavyMax = 512, -- nb max de jeux de props/déformation gardés en RAM (LRU)
     },

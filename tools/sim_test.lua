@@ -614,6 +614,29 @@ R.advance(5000)
 check('lissage : toute la rafale traitée ensuite', Saver.stats.snapshots - done0 == #burst, Saver.stats.snapshots - done0)
 config.Save.fullIngestPerSecond = 20
 
+-- 25. Trafic PNJ : plaques non suivies (anti-dupe), véhicules de scripts toujours suivis
+local ign0 = Streamer.stats.ambientIgnored
+local npc = R.spawnTraffic(150.0, 150.0, 'NPCTRAF1')
+local scripted = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 160.0, 150.0, 30.0, 0.0)
+SetVehicleNumberPlateText(scripted, 'SCRIPT01')
+R.advance(6000)
+check('trafic PNJ : ignoré à la création', Streamer.stats.ambientIgnored == ign0 + 1)
+check('trafic PNJ : plaque non suivie', Streamer.trackedForeign('NPCTRAF1') == nil)
+check('véhicule de script : plaque suivie', Streamer.trackedForeign('SCRIPT01') == scripted)
+CreateThread(Streamer.rebuildForeignPlates)
+R.advance(1000)
+check('reconstruction : trafic toujours ignoré, script suivi',
+    Streamer.trackedForeign('NPCTRAF1') == nil and Streamer.trackedForeign('SCRIPT01') == scripted)
+-- natif absent / type 0 : suivi par sécurité
+R.entities[npc].popType = 0
+SetVehicleNumberPlateText(npc, 'NPCTRAF2')
+TriggerEvent('entityCreated', npc)
+R.advance(6000)
+check('type de population inconnu : suivi (comportement sûr)', Streamer.trackedForeign('NPCTRAF2') == npc)
+-- un PNJ volé dont la plaque est celle d'un véhicule joueur « sorti » reste auto-persistable (sans l'index)
+DeleteEntity(npc)
+DeleteEntity(scripted)
+
 print(('Streamer : dernier tick %.3f ms, max %.3f ms, file max %d'):format(
     Streamer.stats.lastTickMs, Streamer.stats.maxTickMs, Streamer.stats.queuePeak))
 print(('%d tests OK, %d échec(s)'):format(passed, failed))

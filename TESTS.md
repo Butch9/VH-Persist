@@ -331,3 +331,10 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
   ✔ « dernier tick » < 1 ms, file des snapshots modifiés qui revient à 0, aucune alerte.
 - ▶ Si le serveur dépasse la cible lors de gros déplacements de groupe : baisser `Streaming.spawnBudget` (4 → 2),
   noter le délai d'apparition observé.
+
+### R.4 Trafic PNJ
+- ▶ Trafic activé, serveur chargé : `/pprofile` → ✔ « véhicules PNJ ignorés (anti-dupe) » augmente régulièrement.
+- ▶ Voler une voiture PNJ, en descendre → ✔ elle n'est **pas** persistante (disparaît avec le trafic).
+- ▶ Sortir un véhicule perso du garage → ✔ toujours auto-persistant ; anti-dupe toujours actif (TESTS.md §3.5).
+- ▶ Si le compteur reste à 0 avec du trafic : le natif ne renvoie pas les types attendus → noter la valeur
+  (`print(GetEntityPopulationType(veh))` côté serveur sur une voiture PNJ et une voiture de garage).

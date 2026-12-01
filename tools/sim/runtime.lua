@@ -163,6 +163,14 @@ function GetVehicleEngineHealth(h) return R.entities[h] and R.entities[h].engine
 function GetVehicleBodyHealth(h) return R.entities[h] and R.entities[h].body or 1000.0 end
 function GetVehiclePetrolTankHealth() return 1000.0 end
 function GetVehicleType() return 'automobile' end
+function GetEntityPopulationType(h) local e = R.entities[h] return e and (e.popType or 7) or 0 end
+--- Crée un véhicule PNJ (trafic ambiant, population 5) — comme le fait le jeu, pas un script.
+function R.spawnTraffic(x, y, plate)
+    local e = newEntity('vehicle', x, y, 30.0, 0.0)
+    e.model, e.popType, e.plate = GetHashKey('blista'), 5, plate or ('NPC' .. e.handle)
+    TriggerEvent('entityCreated', e.handle)
+    return e.handle
+end
 function GetVehicleNumberPlateText(h) return R.entities[h] and R.entities[h].plate or '' end
 function SetVehicleNumberPlateText(h, p) R.entities[h].plate = p end
 function GetVehicleDoorLockStatus(h) return R.entities[h] and R.entities[h].lock or 0 end

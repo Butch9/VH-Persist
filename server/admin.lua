@@ -294,7 +294,8 @@ function Admin.profile()
             st.phase.players / math.max(st.ticks, 1), st.phase.eval / math.max(st.ticks, 1),
             st.phase.live / math.max(st.ticks, 1), st.phase.sweep / math.max(st.ticks, 1), (function()
                 local n = 0 for _ in pairs(Store.hot) do n = n + 1 end return n end)()),
-        ('file de snapshots modifiés: %d | snapshots traités par le chemin rapide: %d'):format(Saver.queueSize(), sv.fastPath),
+        ('file de snapshots modifiés: %d | snapshots traités par le chemin rapide: %d | véhicules PNJ ignorés (anti-dupe): %d'):format(
+            Saver.queueSize(), sv.fastPath, st.ambientIgnored or 0),
         ('sauvegarde: sales %d | dernier flush %.1f ms (%d véhicules, %d requêtes) | flushs %d | échecs %d'):format(
             Saver.dirtyCount, sv.lastFlushMs, sv.lastFlushRecords, sv.lastFlushQueries, sv.flushes, sv.failures),
         ('snapshots: %d reçus | %d sans changement'):format(sv.snapshots, sv.unchanged),

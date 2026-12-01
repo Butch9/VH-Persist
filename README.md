@@ -99,6 +99,7 @@ Tout se règle dans **`config.lua`**, entièrement commenté en français. Ce fi
 | `Streaming` | rayons de spawn/despawn, intervalles, budgets, plafonds, timeouts |
 | `Save` | auto-persistance, intervalle de flush, déclencheurs client |
 | `Deformation` | grille d'échantillonnage, compression, réglages de réapplication |
+| `AntiDupe` | types de population ignorés par le suivi des plaques (trafic PNJ) |
 | `Exclusions` | buckets, plages de buckets et zones (altitude, boîte, sphère) sans persistance : shells, intérieurs |
 | `Policies` | détruit / eau / abandon / suppression externe, prix fourrière |
 | `Cache` | taille du cache LRU des données lourdes |
@@ -281,6 +282,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Permissions | `lib.addCommand restricted` + ACE `qbx_persistence.staff` | ACE natif, compatible avec les permissions Qbox |
 | Hash de modèle | Normalisé en entier signé 32 bits | les natifs peuvent renvoyer la forme signée ou non signée |
 | Ressource | À la racine du dépôt | validé en phase 1 |
+| Trafic PNJ | Jamais persistant automatiquement ; plaques non suivies par l'anti-doublon (types de population 1–5) | un véhicule du trafic n'est jamais un véhicule de garage ; évite des centaines de lectures par minute |
 | Shells / intérieurs | Exclus de la persistance (buckets + zones) ; le garage du shell est géré par le script de logement comme un garage classique | un shell n'existe que quand quelqu'un est dedans et son sol n'est pas vu comme le sol de la map : y persister des véhicules les ferait tomber ou les déplacerait |
 
 ---
@@ -314,6 +316,9 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - [ ] `GetVehicleType` serveur sur une entité existante (chaîne `automobile`, `bike`…).
 - [ ] Épave : `GetVehicleEngineHealth` ≈ −4000 ou `GetEntityHealth` = 0 côté serveur après une explosion.
 - [ ] `CreateVehicleServerSetter` avec un modèle inexistant : le client filtre déjà avec `IsModelInCdimage`.
+- [ ] `GetEntityPopulationType` côté serveur : le trafic PNJ doit renvoyer 1 à 5, les véhicules de scripts (garages) 7.
+  Vérifier avec `/pprofile` → « véhicules PNJ ignorés (anti-dupe) » qui augmente avec le trafic.
+  En cas de doute : `AntiDupe.ignorePopulationTypes = {}` (tout suivre, comportement d'origine).
 
 **Arrêts**
 - [ ] `stop qbx_persistence` : les requêtes envoyées à oxmysql pendant l'arrêt sont exécutées (sinon, s'appuyer sur les flushs txAdmin et `flushInterval`).
@@ -343,7 +348,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Lint | `luacheck` + `.luacheckrc` | variables, portée ; chaque natif utilisé est listé après relecture, un natif inconnu ou mal orthographié déclenche un avertissement |
 | Cohérence | `tools/check.sh` | locales FR/EN identiques et complètes, events/callbacks émis ↔ enregistrés |
 | Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, empreinte rapide, index spatial, LRU (23 tests) |
-| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports (99 scénarios) |
+| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports (104 scénarios) |
 | Client simulé | `tools/client_test.lua` | application des props, position (sous la map / eau / pont), déformation (format compatible avec le validateur serveur, réapplication), snapshots (sortie, moteur, dégâts, demande), menus, overlay, aucun thread au repos (49 tests) |
 | Resmon simulé | `tools/resmon_sim.lua` | coût CPU par image dans 13 scénarios serveur/client, comparé aux cibles (voir docs/RESMON.md). Lancé par `RESMON=1 ./tools/check.sh` (≈ 5 min) |
 | Fuzz | `tools/fuzz_test.lua [graine]` | JSON canonique (aller-retour, ordre des clés), assainissement des props et de la déformation sur des milliers d'entrées aléatoires et hostiles (5 graines) |

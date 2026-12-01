@@ -19,13 +19,14 @@
 | client | Sortie d'un véhicule accidenté (snapshot + déformation) | action | 0.004 | 0.001 | **0.004** | ✅ |
 | serveur | Serveur sans joueur, 5 000 véhicules en données | repos | 0.009 | 0.000 | **0.005** | ✅ |
 | serveur | 64 joueurs immobiles, ≈ 350 véhicules en jeu | repos | 0.048 | **0.003** | 0.010 | ⚠️ |
+| serveur | 64 joueurs immobiles + trafic PNJ (400 en circulation, 6 créés/supprimés par seconde) | repos | 0.030 | 0.003 | 0.013–0.021 | ⚠️ |
 | serveur | Un joueur arrive dans un parking de 400 véhicules | action | 0.048 | 0.004 | **0.014** | ✅ |
 | serveur | Flush de 350 véhicules modifiés | action | 0.015 | 0.001 | **0.010** | ✅ |
 | serveur | 20 joueurs descendent de leur véhicule dans la même seconde | action | 0.090 | 0.011 | **0.023** | ⚠️ |
 | serveur | Restart planifié txAdmin (300 véhicules en jeu) | action | 1.504 | 0.005 | **0.022** | ⚠️ |
 | serveur | **Stress** : 64 joueurs qui roulent en permanence au milieu de 5 000 véhicules | stress | 0.914 | 0.037 | 0.079 | ❌ |
 
-La colonne « Avant » est la version d'avant ce travail (commit `d639995`), mesurée avec le même simulateur. ⚠️ signifie à la limite de la cible, dans la marge d'erreur de la mesure, qui varie d'environ ±20 % d'une exécution à l'autre.
+La colonne « Avant » est la version d'avant ce travail (commit `d639995` ; pour la ligne trafic : avant l'optimisation du trafic), mesurée avec le même simulateur. ⚠️ signifie à la limite de la cible, dans la marge d'erreur de la mesure, qui varie d'environ ±20 % d'une exécution à l'autre.
 
 ## Lecture
 - **Client : objectif atteint.** Au repos, la ressource n'a aucune tâche active : `0.00` exact. Toutes les actions mesurées restent sous `0.02`.
@@ -63,6 +64,7 @@ La colonne « Avant » est la version d'avant ce travail (commit `d639995`), mes
 | Spawns illimités autour d'un joueur (40/s) | 8/s par joueur (`Streaming.maxSpawnsPerPlayerPerSecond`) : charge client lissée |
 | Flush de sauvegarde d'un bloc | Découpé (200 véhicules/s) |
 | Réapplications de déformation simultanées | Une à la fois |
+| Plaques de tout le trafic PNJ suivies (2 lectures différées par véhicule créé) | Trafic ignoré via `GetEntityPopulationType` (`AntiDupe.ignorePopulationTypes`) : pire seconde 0,030 → 0,014 avec trafic dense |
 
 ## Contreparties (comportements volontairement plus lents)
 - **Dense parking :** 80 véhicules à proximité apparaissent en environ 10 s au lieu de 2 s (les plus proches d'abord).

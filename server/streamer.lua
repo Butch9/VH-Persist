@@ -386,6 +386,25 @@ local function untrackForeign(entity)
     end
 end
 
+-- Trafic PNJ : les véhicules du trafic ambiant ne sont jamais des véhicules de garage,
+-- inutile de suivre leur plaque. Types de population GTA (ePopulationType) :
+-- 0 inconnu, 1 aléatoire permanent, 2 aléatoire garé, 3 patrouille, 4 scénario,
+-- 5 ambiant, 6 permanent, 7 mission (créé par un script : garages, spawns…).
+-- À VÉRIFIER : valeurs renvoyées côté serveur par GetEntityPopulationType (OneSync).
+-- Si le natif est absent ou renvoie 0, le véhicule est suivi (comportement sûr).
+local ignoredPopulation = {}
+for _, t in ipairs(config.AntiDupe and config.AntiDupe.ignorePopulationTypes or {}) do
+    ignoredPopulation[t] = true
+end
+local hasPopulationNative = type(GetEntityPopulationType) == 'function'
+Streamer.stats.ambientIgnored = 0
+
+local function isAmbient(entity)
+    if not hasPopulationNative then return false end
+    local ok, pop = pcall(GetEntityPopulationType, entity)
+    return ok and ignoredPopulation[pop] == true
+end
+
 local function trackForeign(entity)
     if Store.byEntity[entity] or not DoesEntityExist(entity) then
         untrackForeign(entity)
@@ -402,6 +421,10 @@ end
 -- Plaque lue 1 s puis 5 s après la création (le temps que la ressource qui l'a créé la définisse)
 AddEventHandler('entityCreated', function(entity)
     if GetEntityType(entity) ~= 2 then return end
+    if isAmbient(entity) then
+        Streamer.stats.ambientIgnored = Streamer.stats.ambientIgnored + 1
+        return
+    end
     SetTimeout(1000, function() trackForeign(entity) end)
     SetTimeout(5000, function() trackForeign(entity) end)
 end)
@@ -416,7 +439,7 @@ local function rebuildForeignPlates()
     local fresh, freshByEntity = {}, {}
     for i = 1, #vehicles do
         local veh = vehicles[i]
-        if not Store.byEntity[veh] and DoesEntityExist(veh) then
+        if not Store.byEntity[veh] and DoesEntityExist(veh) and not isAmbient(veh) then
             local plate = U.normalizePlate(GetVehicleNumberPlateText(veh))
             if plate and plate ~= '' then
                 fresh[plate] = veh
@@ -428,6 +451,11 @@ local function rebuildForeignPlates()
     foreignPlates, foreignByEntity = fresh, freshByEntity
 end
 Streamer.rebuildForeignPlates = rebuildForeignPlates
+
+--- (tests / diagnostic) entité non persistée suivie pour cette plaque, ou nil
+function Streamer.trackedForeign(plate)
+    return foreignPlates[plate]
+end
 
 --- Entité non persistée portant cette plaque, ou nil (vérifiée avec les natifs).
 local function foreignWithPlate(plate)
@@ -577,7 +605,12 @@ local sweepRejected = {} -- entités déjà refusées (ex. plaque clonée sur un
 
 local function dupeSweep(tickNo)
     if tickNo % 400 == 0 then sweepRejected = {} end
-    for id in pairs(Store.live) do
+    -- ids copiés : on cède la main pendant le parcours (tranches du tick)
+    local ids = {}
+    for id in pairs(Store.live) do ids[#ids + 1] = id end
+    for i = 1, #ids do
+        maybeYield()
+        local id = ids[i]
         local rec = records[id]
         local other = rec and rec.spawnState == 'live' and foreignPlates[rec.plate]
         if other and not sweepRejected[other] then
