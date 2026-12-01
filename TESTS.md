@@ -1,0 +1,266 @@
+# qbx_persistence — Checklists de tests en jeu
+
+Toutes les checklists, phase par phase, pour la future session de test.
+Avant de commencer : `Debug = true` dans `config.lua`, console serveur et F8 ouvertes.
+Notation : **▶** action/commande · **✔** résultat attendu.
+
+---
+
+## Phase 2 — Noyau (sauvegarde/restauration + restart)
+
+### 2.1 Démarrage
+- ▶ `ensure qbx_persistence` (après ox_lib, oxmysql, qbx_core, qbx_vehicles, qbx_garages)
+- ✔ Console : `N véhicule(s) persistant(s) chargé(s) en X ms`, aucune erreur rouge.
+- ✔ En base : tables `persist_vehicles`, `persist_vehicle_props`, `persist_vehicle_deformation` créées.
+
+### 2.2 Persistance automatique d'un véhicule perso
+- ▶ Sortir un véhicule de son garage (qbx_garages), rouler, s'arrêter, descendre.
+- ✔ Console (debug) : `auto-persistance <PLAQUE> : true <id>`.
+- ✔ `SELECT * FROM persist_vehicles` → une ligne avec `vehicle_id`, `citizenid`, la position.
+- ✔ `persist_vehicle_props` → une ligne avec le JSON des props (après ~1 s).
+- ▶ Remonter, changer de place, couper le moteur, descendre.
+- ✔ Position mise à jour en base (`x`, `y`, `heading`).
+
+### 2.3 Persistance staff
+- ▶ Spawner un véhicule quelconque (menu admin Qbox), monter dedans, `/persist`.
+- ✔ Notification « Véhicule rendu persistant (id N) », ligne avec `flags` contenant 16 (staff).
+- ▶ `/persist` à nouveau → ✔ « déjà persistant ».
+- ▶ Joueur non admin : `/persist` → ✔ commande refusée.
+- ▶ `/unpersist` dans le véhicule → ✔ notification, ligne supprimée en base (et dans les 2 autres tables).
+
+### 2.4 Restart de la ressource seule
+- ▶ Garer 2 véhicules persistants (1 perso, 1 staff) près de soi. `restart qbx_persistence`.
+- ✔ Console : `2 véhicule(s) ré-adopté(s)` ; les véhicules ne clignotent pas, pas de doublon.
+
+### 2.5 Restart complet du serveur
+- ▶ Modifier un véhicule (couleur, jantes, néons, vitres teintées, extras), le garer, descendre. Redémarrer le serveur.
+- ✔ Se reconnecter et aller sur place : le véhicule réapparaît au même endroit, même cap, toutes les modifs.
+- ✔ Carburant identique (ox_fuel), verrouillage identique.
+- ✔ Pas de chute sous la map (le véhicule est gelé jusqu'au chargement du sol).
+
+### 2.6 Garage / fourrière (anti-dupe)
+- ▶ Ranger un véhicule persistant dans un garage qbx_garages.
+- ✔ Après ~3 s, console (debug) : `persistance retirée : <id> (garage:garaged)` ; ligne supprimée.
+- ▶ Faire `/dv` (ou script de nettoyage) sur un véhicule persistant « sorti ».
+- ✔ Il réapparaît à sa place après quelques secondes.
+
+### 2.7 Spawn / despawn simple
+- ▶ S'éloigner à plus de 200 m d'un véhicule persistant.
+- ✔ L'entité disparaît (vérifier avec un autre joueur ou un outil d'entités), la position est sauvegardée.
+- ▶ Revenir à moins de 150 m → ✔ il réapparaît avec ses props.
+
+---
+
+## Phase 3 — Streaming par chunks
+
+Hors jeu : `./tools/check.sh` lance une simulation serveur (400 véhicules, plafonds,
+hystérésis, anti-dupe) — 24 tests doivent passer.
+
+### 3.1 Test de charge : 400 véhicules dans un chunk
+- ▶ En admin, sur un grand parking plat : `/ploadtest 400`
+- ✔ Notification « 400 véhicules de test générés (X ms) ».
+- ✔ Les véhicules apparaissent **progressivement** (≈ 40/s), les plus proches d'abord, sans freeze client.
+- ✔ Au plus `maxPerPlayer` (80) véhicules en jeu autour de vous.
+- ▶ Ouvrir `resmon` → ✔ `qbx_persistence` < 0,5 ms serveur, ≈ 0,00–0,02 ms client une fois le spawn fini.
+- ▶ Ouvrir la console serveur avec `Debug = true` → ✔ pas de message d'échec `apply … échec`.
+
+### 3.2 Hystérésis et despawn
+- ▶ S'éloigner lentement : à ~170 m (entre 150 et 200 m) les véhicules restent.
+- ✔ Au-delà de 200 m ils disparaissent ; en revenant sous 150 m ils réapparaissent. Pas de clignotement à la frontière.
+- ▶ Faire des allers-retours rapides en voiture à la limite des 150–200 m → ✔ pas de spawn/despawn en boucle.
+
+### 3.3 Plusieurs joueurs / plafond global
+- ▶ 2 à 3 joueurs dans des zones denses différentes (`/ploadtest 300` à chaque endroit).
+- ✔ Le total d'entités persistées ne dépasse pas `maxSpawned` (350).
+- ▶ Un joueur se téléporte au milieu d'un parking → ✔ les véhicules les plus proches apparaissent en premier.
+
+### 3.4 Routing buckets
+- ▶ Placer un joueur dans un autre bucket (ex. instance d'appartement), générer `/ploadtest 20`.
+- ✔ Les véhicules n'apparaissent que pour les joueurs du même bucket.
+
+### 3.5 Anti-doublon
+- ▶ Laisser un véhicule perso persistant, s'éloigner (> 200 m, il passe « en données »).
+- ▶ Le sortir à nouveau d'un garage/fourrière si qbx_garages le permet.
+- ✔ Console : `anti-dupe … persistance transférée` ; en revenant à l'ancien emplacement, **pas** de second exemplaire.
+- ▶ Avec un mod menu de test : véhicule d'un autre modèle avec la même plaque → ✔ log `incoherence … refusé`.
+
+### 3.6 Nettoyage
+- ▶ `/ploadtest clear` → ✔ « N véhicules de test supprimés », plus aucune entité, lignes supprimées en base.
+
+---
+
+## Phase 4 — Sauvegarde optimisée (write-behind)
+
+Hors jeu : la simulation couvre flush par lots, delta, reprise après échec, véhicule poussé, snapshot refusé (36 tests).
+
+### 4.1 Déclencheurs
+Avec `Debug = true`, chaque snapshot affiche `snapshot <id> (<raison>) de <joueur> : bits=N`.
+- ▶ Conduire un véhicule persistant, couper le moteur (touche moteur de votre serveur) sans descendre.
+  ✔ `snapshot … (engine)`.
+- ▶ Descendre du véhicule → ✔ `snapshot … (exit)`.
+- ▶ Percuter un mur (plusieurs chocs rapides) → ✔ **un seul** `snapshot … (damage)` ~2,5 s après le dernier choc.
+- ▶ Pousser le véhicule à pied (ou le remorquer) puis le laisser → ✔ `snapshot … (request)` quand il s'immobilise.
+- ▶ Redescendre sans rien changer → ✔ `bits=1` (seulement les métadonnées, pas les props : delta).
+
+### 4.2 Flush par lots
+- ▶ Modifier plusieurs véhicules en < 30 s.
+- ✔ Une seule ligne `flush : N véhicule(s), M requête(s) en X ms` toutes les 30 s (pas une écriture par changement).
+- ▶ Pendant ce temps, `SELECT updated_at FROM persist_vehicles` → ✔ mis à jour seulement au flush.
+
+### 4.3 Arrêts
+- ▶ Garer un véhicule, attendre < 30 s, `stop qbx_persistence`.
+  ✔ Console : `arrêt : N lot(s) de sauvegarde envoyé(s)` ; position correcte après `start qbx_persistence`.
+- ▶ Programmer un restart txAdmin dans 2 min. ✔ À T-60 s : `restart planifié dans 60 s : sauvegarde complète`.
+  Après le restart : tous les véhicules à leur place, avec leurs dernières modifs.
+- ▶ Arrêt du serveur depuis txAdmin → ✔ `arrêt du serveur : sauvegarde`.
+
+### 4.4 Résilience
+- ▶ Couper MariaDB 1 min pendant que des véhicules changent, puis la relancer.
+  ✔ Console : `flush : échec d'une transaction…` puis, au flush suivant, écriture réussie (aucune perte).
+
+---
+
+## Phase 5 — Déformation
+
+Hors jeu : validation/stockage/suppression de la déformation couverts par la simulation (49 tests).
+
+### 5.1 Sauvegarde
+- ▶ Percuter un mur avec un véhicule persistant (avant enfoncé), descendre.
+- ✔ Console (debug) : snapshot avec `bits` incluant DEFORM (4) ; en base, une ligne dans `persist_vehicle_deformation`
+  au format `5,7,3|i:dx:dy:dz;…` (quelques dizaines de points maximum).
+- ▶ Véhicule neuf (jamais touché) → ✔ **aucune** ligne de déformation.
+
+### 5.2 Restauration
+- ▶ S'éloigner (> 200 m) puis revenir, ou redémarrer le serveur.
+- ✔ Le véhicule réapparaît **enfoncé au même endroit** (forme approximative, cf. limites).
+- ✔ F8 (debug) : `déformation passe N : X/Y points à compléter`, convergence en ≤ 6 passes.
+- ✔ Santé moteur/carrosserie, vitres cassées, portes arrachées, pneus crevés : identiques à l'avant-respawn.
+- ✔ Aucun gel/saccade visible pendant la réapplication.
+
+### 5.3 Réparation
+- ▶ Réparer le véhicule (mécano / `/fix`), descendre.
+- ✔ La ligne `persist_vehicle_deformation` est supprimée au flush suivant ; au respawn, véhicule intact.
+
+### 5.4 Réglages à faire en jeu
+- ▶ Comparer avant/après sur 3 modèles (berline, SUV, moto).
+- Si la déformation restaurée est trop faible : augmenter `Deformation.damageMultiplier` ; trop forte ou « explosive » :
+  le baisser ou réduire `radius`. Noter les valeurs retenues.
+- ▶ Tester `grid = { x = 4, y = 5, z = 2 }` (rapide) et `{ x = 6, y = 9, z = 3 }` (précis) et comparer.
+
+---
+
+## Phase 6 — Sécurité
+
+Hors jeu : la simulation couvre assainissement, taille max, rate limit, réponses non sollicitées,
+entrées mal typées, non-propriétaire, téléportation (59 tests).
+
+Les tests ci-dessous demandent un **compte de test** et un outil d'exécution Lua côté client
+(console F8 d'un serveur de dev avec `sv_scriptHookAllowed` / menu de dev). **Ne jamais faire sur la prod.**
+
+### 6.1 Événements forgés
+- ▶ Depuis un client non admin : `TriggerServerEvent('qbx_persistence:server:snapshot', <netId d'un véhicule persistant éloigné>, 'exit', { props = {} })`
+  ✔ Ignoré ; si le joueur n'est ni propriétaire ni conducteur : rien en base.
+- ▶ Même chose avec `{ props = { plate = '<plaque>', model = <hash>, modEngine = 999 } }` sur son propre véhicule
+  ✔ Log `security … props-invalid … invalid:modEngine`.
+- ▶ Envoyer 50 snapshots en boucle → ✔ seuls ~8 acceptés ; après 10 rejets en 5 min : log `security:alert` (+ webhook).
+- ▶ `TriggerServerEvent('qbx_persistence:server:applied', 1, 1)` → ✔ ignoré, aucune erreur console.
+- ▶ Vérifier qu'aucun event ne permet de spawn/déplacer/supprimer : relire `server/net.lua` (3 events, aucun ne le fait).
+
+### 6.2 Incohérences
+- ▶ Changer la plaque d'un véhicule persistant via un script/menu puis en descendre.
+  ✔ Log `security … incoherence … plaque rapportée … ≠ …`, la base garde l'ancienne plaque.
+- ▶ Téléporter un véhicule persistant à plus de 250 m (menu admin, véhicule vide).
+  ✔ Log `incoherence … téléporté de N m`.
+
+### 6.3 Commandes staff
+- ▶ Joueur sans `group.admin` : `/persist`, `/unpersist`, `/ploadtest 10` → ✔ refusées par ox_lib.
+- ▶ En admin : chaque commande → ✔ ligne de log `staff:*` (console + `lib.logger` + webhook si configuré).
+- ▶ Webhook : `set qbx_persistence_webhook "https://discord.com/api/webhooks/..."` dans server.cfg, restart
+  ✔ messages regroupés (≤ 1 envoi / 2 s) dans le salon Discord.
+
+---
+
+## Phase 7 — UX, staff, politiques
+
+Hors jeu : exports, menu joueur, panneau staff (permissions, actions), spawn staff, politique « détruit »
+(confirmée par l'état serveur), abandon — 77 tests de simulation.
+
+### 7.1 Joueur : « Mes véhicules »
+- ▶ Garer 2 véhicules perso à des endroits différents, `/mesvehicules`.
+- ✔ Menu ox_lib : nom du modèle, plaque, état (« En jeu » / « Stationné (hors de portée) »), distance.
+- ▶ Cliquer sur un véhicule → ✔ point GPS placé, notification.
+- ▶ Optionnel : `Commands.myVehiclesKey = 'F7'` → ✔ la touche ouvre le menu (modifiable dans Paramètres > Raccourcis).
+
+### 7.2 Notifications
+- ▶ Faire exploser un véhicule persistant (propriétaire connecté).
+- ✔ ~30 s plus tard : notification « Votre véhicule … envoyé en fourrière (détruit) », entité retirée,
+  `player_vehicles.state = 2`, `garage = impoundlot`, `depotprice = 500`.
+- ▶ Le réparer avant les 30 s → ✔ rien ne se passe.
+- ▶ Pousser un véhicule dans l'eau (immersion > 75 %) → ✔ même chose avec « tombé à l'eau ».
+- ▶ Tester `Policies.destroyed = 'insurance'` → ✔ retour au garage (`state = 1`), notification « assurance ».
+
+### 7.3 Respawn : position sûre
+- ▶ En base, modifier `z` d'un véhicule « en données » à -50 (sous la map), revenir à proximité.
+- ✔ Il réapparaît sur la route la plus proche (debug : `position corrigée (sous la map)`), position corrigée en base.
+- ▶ Même chose avec une position dans l'océan → ✔ replacé sur la route la plus proche.
+- ▶ Véhicule garé sur un pont / parking à étages → ✔ reste à son étage (pas de correction).
+
+### 7.4 Staff : `/pspawn`
+- ▶ `/pspawn` → dialogue (modèle, type, persistant, verrouillé, gelé, invincible).
+- ▶ `sultan`, persistant + verrouillé → ✔ spawn à 5 m devant, notification avec l'id, porte verrouillée, log `staff:spawn`.
+- ▶ `buzzard` (type automatique) → ✔ hélicoptère correct.
+- ▶ `nimporte_quoi` → ✔ « Modèle inconnu ».
+- ▶ Invincible : tirer dessus → ✔ aucun dégât (À VÉRIFIER après changement de propriétaire réseau : un 2e joueur s'approche seul).
+
+### 7.5 Staff : `/padmin`
+- ▶ `/padmin` → ✔ liste des véhicules du chunk, triés par distance, état et flags.
+- ▶ « Afficher les 9 chunks autour » → ✔ liste élargie.
+- ▶ Sur un véhicule : TP, GPS, Geler (✔ ne bouge plus même percuté), Dégeler, Verrouiller, Fourrière (confirmation), Retirer la persistance, Supprimer (confirmation).
+- ✔ Chaque action → log `staff:<action>`.
+
+### 7.6 Staff : `/pdebug`
+- ▶ `/pdebug` → ✔ bordures bleues du chunk courant, HUD (chunk, bucket, totaux, file, à sauver),
+  étiquettes au-dessus des véhicules : `#id PLAQUE [live|data|queued…]` colorées.
+- ▶ `resmon` overlay actif : coût client attendu ~0,1–0,3 ms (boucle de dessin) ; `/pdebug` à nouveau → ✔ retour ≈ 0,00 ms.
+
+### 7.7 Abandon
+- ▶ En base : `UPDATE persist_vehicles SET last_interaction = UNIX_TIMESTAMP() - 8*86400 WHERE id = <id>` (véhicule hors de portée), `restart qbx_persistence`.
+- ✔ ~60 s après le démarrage : `abandon : 1 véhicule(s) traité(s)`, véhicule en fourrière, propriétaire notifié s'il est connecté.
+
+### 7.8 Exports (depuis une autre ressource de test)
+```lua
+local veh = GetVehiclePedIsIn(GetPlayerPed(src), false)
+print(exports.qbx_persistence:IsPersistent(veh))              -- true, id
+print(json.encode(exports.qbx_persistence:GetPersistentVehicles('<citizenid>')))
+print(exports.qbx_persistence:ForceSave(id))                  -- true (dans un thread)
+print(exports.qbx_persistence:SetPersistent(veh, false))      -- true, id
+```
+
+---
+
+## Phase 8 — Optimisation finale, profiling
+
+Hors jeu : `./tools/check.sh` → `OK` (luac, luacheck, locales, events, 17 tests unitaires, 79 scénarios).
+
+### 8.1 Profiling
+- ▶ `/pprofile` (en jeu ou console serveur).
+- ✔ 7 lignes : records/en jeu/file/spawns en cours ; streamer (dernier tick, pire tick, joueurs évalués) ;
+  sauvegarde (sales, dernier flush ms/véhicules/requêtes, échecs) ; snapshots ; cache LRU ; spawner ; sécurité.
+
+### 8.2 Charge réaliste (objectif < 0,5 ms serveur)
+- ▶ 3 zones × `/ploadtest 400` (1 200 véhicules), 10+ joueurs qui se déplacent (dont véhicules rapides).
+- ▶ `resmon 1` pendant 5 min. ✔ `qbx_persistence` serveur < 0,5 ms en moyenne ; pics brefs acceptables pendant l'arrivée dans une zone dense.
+- ▶ `/pprofile` → ✔ « pire tick » du streamer < 5 ms ; dernier flush < 50 ms.
+- ▶ Client au repos (à pied, sans overlay) : ✔ 0,00–0,02 ms.
+- ▶ Si au-dessus : `Streaming.tickInterval = 2000`, `maxPerPlayer = 60`, `spawnBudget = 3` ; refaire la mesure et noter les valeurs.
+
+### 8.3 Endurance
+- ▶ Laisser tourner 2 h avec des joueurs ; `/pprofile` toutes les 30 min.
+- ✔ Cache LRU ≤ `heavyMax` (+ épinglés), aucun échec de flush, « à sauver » revient à ~0 après chaque flush, pas de fuite (records stables hors ajouts).
+
+### 8.4 Restart complet en charge
+- ▶ Avec 1 200 véhicules : restart planifié txAdmin.
+- ✔ Démarrage : `1200 véhicule(s) persistant(s) chargé(s) en X ms` (X attendu < 500 ms) ; tous les véhicules retrouvés.
+
+### Récapitulatif à renvoyer après la session de test
+Pour chaque section : ✔ / ✘ + extrait de log ou capture F8/`resmon`/`/pprofile`. Joindre `config.lua` si modifié.

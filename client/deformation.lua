@@ -1,0 +1,130 @@
+--[[
+    Déformation de carrosserie : échantillonnage et réapplication.
+
+    Format stocké : "gx,gy,gz|i:dx:dy:dz;i:dx:dy:dz;..."
+      - gx,gy,gz : grille utilisée (les points sont recalculés à partir du modèle,
+        on ne stocke donc que l'index du point et son vecteur de déformation)
+      - seuls les points déformés au-delà du seuil sont présents
+      - valeurs arrondies (Deformation.decimals)
+
+    Limites : approximation (SetVehicleDamage ne permet pas d'imposer une
+    direction ni une forme exacte), dépend du modèle, coût ponctuel au spawn.
+]]
+local config = require 'config'
+local U = require 'shared.utils'
+
+local cfg = config.Deformation
+
+local Deform = {}
+
+local pointsCache = {} -- "model:gx:gy:gz" -> { vector3, ... }
+
+--- Points d'échantillonnage (surface de la boîte englobante), déterministes.
+local function getPoints(model, gx, gy, gz)
+    local key = ('%d:%d:%d:%d'):format(model, gx, gy, gz)
+    local pts = pointsCache[key]
+    if pts then return pts end
+
+    local min, max = GetModelDimensions(model)
+    local cx, cy, cz = (min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2
+    local inset = cfg.inset
+    pts = {}
+    for ix = 0, gx - 1 do
+        for iy = 0, gy - 1 do
+            for iz = 0, gz - 1 do
+                if ix == 0 or ix == gx - 1 or iy == 0 or iy == gy - 1 or iz == 0 or iz == gz - 1 then
+                    local tx = gx > 1 and ix / (gx - 1) or 0.5
+                    local ty = gy > 1 and iy / (gy - 1) or 0.5
+                    local tz = gz > 1 and iz / (gz - 1) or 0.5
+                    local x = min.x + (max.x - min.x) * tx
+                    local y = min.y + (max.y - min.y) * ty
+                    local z = min.z + (max.z - min.z) * tz
+                    pts[#pts + 1] = vector3(cx + (x - cx) * inset, cy + (y - cy) * inset, cz + (z - cz) * inset)
+                end
+            end
+        end
+    end
+    pointsCache[key] = pts
+    return pts
+end
+
+local function fmt(v)
+    local r = U.round(v, cfg.decimals)
+    if r == 0 then return '0' end
+    return ('%g'):format(r)
+end
+
+--- Échantillonne la déformation.
+--- Renvoie : string (déformé), false (non déformé), nil (désactivé).
+function Deform.sample(vehicle)
+    if not cfg.enabled then return nil end
+    -- Carrosserie intacte : rien à mesurer (et la déformation éventuelle a été réparée)
+    if GetVehicleBodyHealth(vehicle) >= 999.9 then return false end
+
+    local g = cfg.grid
+    local pts = getPoints(GetEntityModel(vehicle), g.x, g.y, g.z)
+    local parts = {}
+    local threshold = cfg.threshold
+    for i = 1, #pts do
+        local p = pts[i]
+        local d = GetVehicleDeformationAtPos(vehicle, p.x, p.y, p.z)
+        if #d >= threshold then
+            parts[#parts + 1] = ('%d:%s:%s:%s'):format(i, fmt(d.x), fmt(d.y), fmt(d.z))
+        end
+    end
+    if #parts == 0 then return false end
+    return ('%d,%d,%d|%s'):format(g.x, g.y, g.z, table.concat(parts, ';'))
+end
+
+--- Décode une chaîne de déformation : gx, gy, gz, { {i, dx, dy, dz}, ... }
+local function decode(data)
+    local gx, gy, gz, body = data:match('^(%d+),(%d+),(%d+)|(.*)$')
+    if not gx then return nil end
+    local entries = {}
+    for i, dx, dy, dz in body:gmatch('(%d+):([%-%d%.e]+):([%-%d%.e]+):([%-%d%.e]+)') do
+        entries[#entries + 1] = { tonumber(i), tonumber(dx), tonumber(dy), tonumber(dz) }
+    end
+    return tonumber(gx), tonumber(gy), tonumber(gz), entries
+end
+
+--- Ré-applique la déformation (bloquant : plusieurs passes sur quelques frames).
+function Deform.apply(vehicle, data)
+    if not cfg.enabled or type(data) ~= 'string' or data == '' then return end
+    local gx, gy, gz, entries = decode(data)
+    if not gx or #entries == 0 then return end
+
+    local pts = getPoints(GetEntityModel(vehicle), gx, gy, gz)
+    local targets = {}
+    for i = 1, #entries do
+        local e = entries[i]
+        local p = pts[e[1]]
+        if p and e[2] and e[3] and e[4] then
+            local mag = math.sqrt(e[2] * e[2] + e[3] * e[3] + e[4] * e[4])
+            targets[#targets + 1] = { p = p, mag = mag }
+        end
+    end
+    if #targets == 0 then return end
+
+    -- Les véhicules peu déformables (multiplicateur bas) demandent plus de force
+    local handlingMult = GetVehicleHandlingFloat(vehicle, 'CHandlingData', 'fDeformationDamageMult')
+    if not handlingMult or handlingMult <= 0.05 then handlingMult = 0.05 end
+    local force = cfg.damageMultiplier / handlingMult
+
+    for pass = 1, cfg.maxPasses do
+        if not DoesEntityExist(vehicle) then return end
+        local remaining = 0
+        for i = 1, #targets do
+            local t = targets[i]
+            local cur = #GetVehicleDeformationAtPos(vehicle, t.p.x, t.p.y, t.p.z)
+            if cur < t.mag * cfg.tolerance then
+                remaining = remaining + 1
+                SetVehicleDamage(vehicle, t.p.x, t.p.y, t.p.z, (t.mag - cur) * force, cfg.radius, true)
+            end
+        end
+        U.debug('déformation passe %d : %d/%d points à compléter', pass, remaining, #targets)
+        if remaining == 0 then break end
+        Wait(cfg.passDelay)
+    end
+end
+
+return Deform
