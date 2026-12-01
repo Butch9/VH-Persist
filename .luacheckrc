@@ -13,7 +13,7 @@ read_globals = {
     os = { fields = { 'nanotime' } },
     -- CfxLua / runtime
     'Citizen', 'CreateThread', 'Wait', 'SetTimeout', 'promise', 'json', 'exports', 'source',
-    'AddEventHandler', 'RegisterNetEvent', 'TriggerClientEvent', 'TriggerServerEvent', 'TriggerEvent',
+    'AddEventHandler', 'RegisterNetEvent', 'TriggerClientEvent', 'TriggerLatentClientEvent', 'TriggerServerEvent', 'TriggerEvent',
     'AddStateBagChangeHandler', 'GetEntityFromStateBagName', 'Entity', 'GlobalState', 'Player',
     'GetCurrentResourceName', 'LoadResourceFile', 'GetConvar', 'IsDuplicityVersion', 'GetGameTimer',
     'GetHashKey', 'PerformHttpRequest', 'RegisterCommand', 'vector3', 'vec3',

@@ -15,6 +15,12 @@
   pas de régression par rapport au tableau du rapport.
 - Mettre à jour `README.md` (config, choix et hypothèses, checklist d'intégration) quand le comportement change.
 
+## Schéma SQL et versions
+- Toute modification du schéma = nouveau fichier `sql/migrations/NNN_nom.sql` + son nom ajouté à `MIGRATIONS`
+  dans `server/db.lua`. Ne jamais modifier une migration déjà livrée.
+- Incrémenter `version` dans `fxmanifest.lua` et compléter `CHANGELOG.md` à chaque livraison.
+- La CI (`.github/workflows/check.yml`) relance `./tools/check.sh` à chaque push : elle doit rester verte.
+
 ## Contraintes du projet
 - Ressource privée, Qbox (qbx_core), ox_lib, oxmysql, Lua 5.4. Aucune autre dépendance sans accord.
 - Ne jamais modifier les ressources externes : passer par un adaptateur `bridge/<catégorie>/<nom>/`.

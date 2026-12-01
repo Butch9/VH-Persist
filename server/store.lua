@@ -35,6 +35,7 @@ local Store = {
     count = 0,
     byPlate = {},     -- plate -> id
     byVehicleId = {}, -- player_vehicles.id -> id
+    byCitizen = {},   -- citizenid -> { [id] = true } (menu « Mes véhicules », exports)
     byEntity = {},    -- entity -> id (véhicules en jeu)
     live = {},        -- id -> entity
     liveCount = 0,
@@ -182,7 +183,38 @@ function Store.add(rec)
     Store.records[rec.id] = rec
     Store.byPlate[rec.plate] = rec.id
     if rec.vehicleId then Store.byVehicleId[rec.vehicleId] = rec.id end
+    if rec.citizenid then
+        local set = Store.byCitizen[rec.citizenid]
+        if not set then set = {} Store.byCitizen[rec.citizenid] = set end
+        set[rec.id] = true
+    end
     indexChunk(rec)
+end
+
+local function unindexCitizen(rec)
+    local set = rec.citizenid and Store.byCitizen[rec.citizenid]
+    if set then
+        set[rec.id] = nil
+        if next(set) == nil then Store.byCitizen[rec.citizenid] = nil end
+    end
+end
+
+--- Change le propriétaire indexé. Renvoie true si la valeur a changé (à sauvegarder).
+function Store.setCitizen(rec, citizenid)
+    if citizenid == rec.citizenid then return false end
+    unindexCitizen(rec)
+    rec.citizenid = citizenid
+    if citizenid then
+        local set = Store.byCitizen[citizenid]
+        if not set then set = {} Store.byCitizen[citizenid] = set end
+        set[rec.id] = true
+    end
+    return true
+end
+
+--- Ids des véhicules d'un propriétaire (table à ne pas modifier), ou nil.
+function Store.idsOf(citizenid)
+    return citizenid and Store.byCitizen[citizenid] or nil
 end
 
 function Store.get(id)
@@ -268,6 +300,7 @@ function Store.remove(id)
     Store.count = Store.count - 1
     if Store.byPlate[rec.plate] == id then Store.byPlate[rec.plate] = nil end
     if rec.vehicleId and Store.byVehicleId[rec.vehicleId] == id then Store.byVehicleId[rec.vehicleId] = nil end
+    unindexCitizen(rec) -- rec.citizenid conservé (ex. notification du propriétaire après retrait)
     Store.dropHeavy(id)
     rec.removed = true
     return rec

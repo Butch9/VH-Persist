@@ -37,19 +37,52 @@ local Q = {
 }
 DB.Q = Q
 
---- Crée les tables à partir de sql/install.sql (idempotent).
-function DB.install()
-    if not config.Database.autoInstall then return end
-    local raw = LoadResourceFile(GetCurrentResourceName(), 'sql/install.sql')
-    if not raw then
-        U.warn('sql/install.sql introuvable : installation automatique ignorée')
-        return
-    end
-    -- retire les commentaires « -- » puis découpe sur « ; »
+-------------------------------------------------------------------------------
+-- Migrations versionnées : sql/migrations/NNN_nom.sql, appliquées dans l'ordre et
+-- une seule fois chacune (table persist_schema). Pour faire évoluer le schéma :
+-- ajouter un fichier ET son nom à la fin de cette liste (FiveM ne liste pas les
+-- dossiers), sans jamais modifier une migration déjà livrée.
+-------------------------------------------------------------------------------
+local MIGRATIONS = {
+    '001_tables',
+}
+
+local SCHEMA_TABLE = [[CREATE TABLE IF NOT EXISTS persist_schema (
+    version    SMALLINT UNSIGNED NOT NULL PRIMARY KEY,
+    name       VARCHAR(64)       NOT NULL,
+    applied_at TIMESTAMP         NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]]
+
+--- Découpe un fichier SQL en requêtes (commentaires « -- » retirés, séparateur « ; »).
+local function statements(raw)
+    local out = {}
     raw = raw:gsub('%-%-[^\n]*', '')
     for statement in raw:gmatch('[^;]+') do
-        if statement:find('%S') then
-            MySQL.query.await(statement)
+        if statement:find('%S') then out[#out + 1] = statement end
+    end
+    return out
+end
+
+--- Applique les migrations manquantes. Lève une erreur si l'une échoue
+--- (le démarrage s'arrête alors plutôt que de tourner sur un schéma incomplet).
+function DB.migrate()
+    if not config.Database.autoInstall then return end
+    MySQL.query.await(SCHEMA_TABLE)
+    local applied = {}
+    for _, row in ipairs(MySQL.query.await('SELECT version FROM persist_schema') or {}) do
+        applied[row.version] = true
+    end
+    for version, name in ipairs(MIGRATIONS) do
+        assert(tonumber(name:match('^(%d+)_')) == version, ('migration mal numérotée : %s'):format(name))
+        if not applied[version] then
+            local path = ('sql/migrations/%s.sql'):format(name)
+            local raw = LoadResourceFile(GetCurrentResourceName(), path)
+            if not raw then error(('fichier de migration introuvable : %s'):format(path)) end
+            for _, statement in ipairs(statements(raw)) do
+                MySQL.query.await(statement)
+            end
+            MySQL.insert.await('INSERT INTO persist_schema (version, name) VALUES (?, ?)', { version, name })
+            U.info('migration SQL %s appliquée', name)
         end
     end
 end

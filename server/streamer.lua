@@ -4,7 +4,7 @@
 
     Tick (toutes les Streaming.tickInterval ms, découpé en tranches réparties sur
     l'intervalle pour ne pas créer de pic) :
-      1. joueurs : position, chunk, bucket (index joueurs par chunk)
+      1. joueurs : position, chunk, bucket (server/proximity.lua)
       2. spawn : ré-évaluation des seuls joueurs qui ont bougé, changé de
          chunk/bucket, ou dont un chunk voisin a changé ; candidats mis en file
       3. véhicules en jeu : lecture de position (en mouvement : chaque tick,
@@ -23,6 +23,7 @@ local Saver = require 'server.saver'
 local Snapshots = require 'server.snapshots'
 local Exclusions = require 'server.exclusions'
 local AntiDupe = require 'server.antidupe'
+local Proximity = require 'server.proximity'
 
 local cfg = config.Streaming
 local records = Store.records
@@ -41,28 +42,16 @@ if cfg.despawnRadius <= cfg.spawnRadius then
 end
 
 local floor, HUGE = math.floor, math.huge
+local players = Proximity.players
+local spawnOffsets = Proximity.spawnOffsets
 local chunkSize = config.Chunks.size
 local spawnR2 = cfg.spawnRadius * cfg.spawnRadius
 local despawnR2 = cfg.despawnRadius * cfg.despawnRadius
 local recheckR2 = (cfg.spawnRadius * 1.15) ^ 2 -- marge avant d'abandonner un spawn en file
 local moveT2 = cfg.moveThreshold * cfg.moveThreshold
-local spawnRing = U.ringFor(cfg.spawnRadius)
-local despawnRing = U.ringFor(cfg.despawnRadius)
+local spawnRing = Proximity.spawnRing
 local coldEvery = Store.coldEvery
 local teleportDistance = config.Security.teleportDistance
-
--- Décalages de clé des chunks voisins, précalculés : clé(cx+dx, cy+dy) = clé(cx, cy) + dx*65536 + dy
--- (évite des milliers d'appels à U.chunkKey par tick)
-local function ringOffsets(ring)
-    local out = {}
-    for dx = -ring, ring do
-        for dy = -ring, ring do out[#out + 1] = dx * 65536 + dy end
-    end
-    return out
-end
-local spawnOffsets = ringOffsets(spawnRing)
-local despawnOffsets = ringOffsets(despawnRing)
-local nSpawnOffsets, nDespawnOffsets = #spawnOffsets, #despawnOffsets
 
 -------------------------------------------------------------------------------
 -- Étalement : le travail d'un tick est découpé en tranches de sliceBudgetMs de CPU,
@@ -147,152 +136,20 @@ function Streamer.queueSize()
 end
 
 -------------------------------------------------------------------------------
--- Joueurs
+-- Évaluation du spawn autour d'un joueur
 -------------------------------------------------------------------------------
-local players = {}      -- src -> état
-local playerIndex = {}  -- bucket -> chunkKey -> { p, ... } (mis à jour quand un joueur change de chunk)
-
 --- Somme des versions des chunks voisins : change dès qu'un véhicule y change d'état.
 local function neighbourSignature(p)
     local b = Store.chunks[p.bucket]
     if not b then return 0 end
     local sig, key = 0, p.ckey
-    for i = 1, nSpawnOffsets do
+    for i = 1, #spawnOffsets do
         local c = b[key + spawnOffsets[i]]
         if c then sig = sig + c.version end
     end
     return sig
 end
 
---- Distance² au joueur le plus proche (même bucket) via l'index par chunk.
-local function nearestPlayerD2(x, y, bucket, ring)
-    local b = playerIndex[bucket]
-    if not b then return HUGE end
-    local offsets, n = spawnOffsets, nSpawnOffsets
-    if ring ~= spawnRing then offsets, n = despawnOffsets, nDespawnOffsets end
-    local key = (floor(x / chunkSize) + 32768) * 65536 + (floor(y / chunkSize) + 32768)
-    local best = HUGE
-    for i = 1, n do
-        local list = b[key + offsets[i]]
-        if list then
-            for j = 1, #list do
-                local q = list[j]
-                local dx, dy = q.x - x, q.y - y
-                local d = dx * dx + dy * dy
-                if d < best then best = d end
-            end
-        end
-    end
-    return best
-end
-
--- vrai quand un joueur a changé de chunk ou de bucket, est arrivé ou parti :
--- les chunks « proches » (despawn) doivent alors être recalculés
-local playersLayoutChanged = true
--- incrémentée quand au moins un joueur a bougé (> 1 m) : les distances en cache sont périmées
-local moveEpoch = 0
-
--- Liste des joueurs tenue par événements (pas de GetPlayers() à chaque tick)
-local connected = {} -- src -> true
-
-AddEventHandler('playerJoining', function()
-    connected[tonumber(source)] = true
-end)
-
-local function initConnected()
-    for _, id in ipairs(GetPlayers()) do connected[tonumber(id)] = true end
-end
-
--- Index joueurs par chunk, mis à jour seulement quand un joueur change de chunk/bucket
-local function indexRemove(p)
-    local b = p.idxBucket and playerIndex[p.idxBucket]
-    local cell = b and b[p.idxKey]
-    if not cell then return end
-    for i = #cell, 1, -1 do
-        if cell[i] == p then table.remove(cell, i) break end
-    end
-    if #cell == 0 then b[p.idxKey] = nil end
-    p.idxBucket, p.idxKey = nil, nil
-end
-
-local function indexAdd(p)
-    local b = playerIndex[p.bucket]
-    if not b then b = {} playerIndex[p.bucket] = b end
-    local cell = b[p.ckey]
-    if not cell then cell = {} b[p.ckey] = cell end
-    cell[#cell + 1] = p
-    p.idxBucket, p.idxKey = p.bucket, p.ckey
-end
-
-local function dropPlayer(src)
-    local p = players[src]
-    if p then
-        indexRemove(p)
-        players[src] = nil
-        playersLayoutChanged = true
-    end
-end
-
-AddEventHandler('playerDropped', function()
-    local src = tonumber(source)
-    if src then
-        connected[src] = nil
-        dropPlayer(src)
-    end
-end)
-
-local function refreshPlayers(tickNo)
-    local anyMoved = false
-    local srcs = {}
-    for src in pairs(connected) do srcs[#srcs + 1] = src end
-    for si = 1, #srcs do
-        local src = srcs[si]
-        local known = players[src]
-        -- joueur immobile depuis 2 lectures : relu un tick sur 2 (décalé par joueur)
-        local skip = known and (known.still or 0) >= 2 and (src + tickNo) % 2 == 1 and known.ckey
-        local ped = not skip and connected[src] and GetPlayerPed(src)
-        if not skip and ped and ped ~= 0 then
-            local c = GetEntityCoords(ped)
-            local p = players[src]
-            if not p then
-                p = { src = src, evalX = HUGE, evalY = HUGE, evalSig = -1, evalBucket = -1,
-                    bucket = GetPlayerRoutingBucket(src) }
-                players[src] = p
-                playersLayoutChanged = true
-            elseif (src + tickNo) % 4 == 0 then
-                p.bucket = GetPlayerRoutingBucket(src) -- change rarement : relu un tick sur 4
-            end
-            if p.x then
-                local mx, my = c.x - p.x, c.y - p.y
-                if mx * mx + my * my > 1.0 then
-                    anyMoved = true
-                    p.still = 0
-                else
-                    p.still = (p.still or 0) + 1
-                end
-            end
-            p.x, p.y = c.x, c.y
-            local key = (floor(c.x / chunkSize) + 32768) * 65536 + (floor(c.y / chunkSize) + 32768)
-            if key ~= p.ckey then
-                p.ckey = key
-                p.cx, p.cy = U.keyToChunk(key)
-            end
-            if p.idxKey ~= p.ckey or p.idxBucket ~= p.bucket then
-                indexRemove(p)
-                indexAdd(p)
-                playersLayoutChanged = true
-            end
-        elseif not skip and players[src] then
-            dropPlayer(src) -- plus de ped (chargement, changement de personnage…)
-        end
-        maybeYield()
-    end
-    if anyMoved or playersLayoutChanged then moveEpoch = moveEpoch + 1 end
-end
-
--------------------------------------------------------------------------------
--- Évaluation du spawn autour d'un joueur
--------------------------------------------------------------------------------
 local function evalPlayer(p, now)
     local b = Store.chunks[p.bucket]
     if not b then return end
@@ -425,7 +282,8 @@ local function preSpawnChecks(rec)
                 Persist.unregister(rec.id, 'garage:' .. tostring(state))
                 return false
             end
-            rec.citizenid = citizenid or rec.citizenid
+            -- propriétaire changé (vente, transfert) : index et base mis à jour
+            if citizenid and Store.setCitizen(rec, citizenid) then Saver.markDirty(rec, Store.D.META) end
         end
     end
 
@@ -481,7 +339,7 @@ local function processQueue()
                 deferred = deferred or {}
                 deferred[#deferred + 1] = entry -- remis en file après ce passage
                 if #deferred >= 8 then break end -- évite de vider/remplir la file pour rien
-            elseif nearestPlayerD2(rec.x, rec.y, rec.bucket, spawnRing) <= recheckR2 then
+            elseif Proximity.nearestD2(rec.x, rec.y, rec.bucket, false) <= recheckR2 then
                 perPlayer[src] = (perPlayer[src] or 0) + 1
                 budget = budget - 1
                 inflight = inflight + 1
@@ -521,35 +379,6 @@ local function onLiveMoved(rec, entity, moved)
     end
     -- déplacé sans conducteur (poussé, remorqué, percuté) : snapshot quand il s'immobilise
     if GetPedInVehicleSeat(entity, -1) == 0 then rec.unattendedMove = true end
-end
-
--- Chunks « proches d'un joueur » (par bucket) : un véhicule hors de ces chunks est
--- forcément au-delà de despawnRadius (anneau = ceil(despawnRadius / taille de chunk)).
-local nearChunks = {}
-
---- Recalcule les chunks proches si la disposition des joueurs a changé.
---- Renvoie la liste des { bucket, clé } qui NE sont PLUS proches (véhicules à examiner).
-local function buildNearChunks()
-    if not playersLayoutChanged then return nil end
-    playersLayoutChanged = false
-    local old = nearChunks
-    nearChunks = {}
-    for _, p in pairs(players) do
-        if p.ckey then
-            local b = nearChunks[p.bucket]
-            if not b then b = {} nearChunks[p.bucket] = b end
-            local key = p.ckey
-            for i = 1, nDespawnOffsets do b[key + despawnOffsets[i]] = true end
-        end
-    end
-    local left = {}
-    for bucket, keys in pairs(old) do
-        local nb = nearChunks[bucket]
-        for key in pairs(keys) do
-            if not (nb and nb[key]) then left[#left + 1] = { bucket, key } end
-        end
-    end
-    return left
 end
 
 --- Lit la position réelle d'un véhicule en jeu (natifs) et réagit au déplacement.
@@ -604,8 +433,7 @@ end
 --- Traite un véhicule en jeu. scheduled = sa position doit être relue ce tick
 --- (véhicule en mouvement ou tranche de véhicules garés).
 local function maintainOne(rec, entity, now, scheduled)
-    local b = nearChunks[rec.bucket]
-    local near = b and b[rec.ckey]
+    local near = Proximity.isNear(rec.bucket, rec.ckey)
     local polled, moved = false, 0
     if rec.hot or scheduled or not near then
         -- (une entité supprimée est retirée par entityRemoved : pas de DoesEntityExist ici
@@ -614,17 +442,16 @@ local function maintainOne(rec, entity, now, scheduled)
         moved = poll(rec, entity) or 0
         polled = true
         if rec.removed then return end
-        b = nearChunks[rec.bucket]
-        near = b and b[rec.ckey]
+        near = Proximity.isNear(rec.bucket, rec.ckey)
     end
     if rec.spawnState ~= 'live' then return end
     if not rec.despawnBackoff or rec.despawnBackoff <= now then
         -- hors des chunks proches : despawn certain ; sinon distance exacte, recalculée
         -- seulement si le véhicule ou un joueur a bougé depuis le dernier calcul
         local check = false
-        if near and polled and (moved > 0.05 or rec.distEpoch ~= moveEpoch) then
-            rec.distEpoch = moveEpoch
-            check = nearestPlayerD2(rec.x, rec.y, rec.bucket, despawnRing) > despawnR2
+        if near and polled and (moved > 0.05 or rec.distEpoch ~= Proximity.moveEpoch) then
+            rec.distEpoch = Proximity.moveEpoch
+            check = Proximity.nearestD2(rec.x, rec.y, rec.bucket, true) > despawnR2
         end
         if not near or check then
             Store.setState(rec, 'despawning')
@@ -637,7 +464,7 @@ end
 --- « froids » (garés) par tranche, un tick sur coldPollEvery. S'ajoutent ceux des
 --- chunks qui ne sont plus proches d'un joueur (despawn certain).
 local function liveMaintenance(tickNo)
-    local left = buildNearChunks()
+    local left = Proximity.updateNearChunks()
     local now = GetGameTimer()
     local slice = tickNo % coldEvery
 
@@ -692,7 +519,7 @@ local function tick()
     local ph = Streamer.stats.phase
     sliceBegin()
     local tp = U.nowMs()
-    refreshPlayers(tickNo)
+    Proximity.refresh(tickNo, maybeYield)
     ph.players = ph.players + (U.nowMs() - tp - slicer.waited)
     local w1 = slicer.waited
     tp = U.nowMs()
@@ -706,6 +533,9 @@ local function tick()
     for li = 1, #list do
         local p = list[li]
         if p.x and players[p.src] == p then
+            if not p.evalSig then -- joueur jamais évalué
+                p.evalX, p.evalY, p.evalSig, p.evalBucket = HUGE, HUGE, -1, -1
+            end
             local dx, dy = p.x - p.evalX, p.y - p.evalY
             local moved2 = dx * dx + dy * dy
             local sig = p.evalSig
@@ -745,7 +575,7 @@ local function tick()
 end
 
 function Streamer.start()
-    initConnected()
+    Proximity.start()
     CreateThread(AntiDupe.rebuild)
     CreateThread(function()
         while true do
@@ -756,14 +586,8 @@ function Streamer.start()
             Wait(math.max(cfg.tickInterval - (GetGameTimer() - started), 200))
         end
     end)
-    CreateThread(function()
-        while true do
-            Wait(cfg.queueInterval)
-            if hsize > 0 then
-                local ok, err = pcall(processQueue)
-                if not ok then U.warn('file de spawn : %s', tostring(err)) end
-            end
-        end
+    U.every('file de spawn', cfg.queueInterval, function()
+        if hsize > 0 then processQueue() end
     end)
 end
 

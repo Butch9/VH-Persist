@@ -252,11 +252,8 @@ function Snapshots.drainQueue()
     draining = false
 end
 
-CreateThread(function()
-    while true do
-        Wait(PASS_MS)
-        if head <= #queue then processQueue() end
-    end
+U.every('file de snapshots', PASS_MS, function()
+    if head <= #queue then processQueue() end
 end)
 
 -------------------------------------------------------------------------------

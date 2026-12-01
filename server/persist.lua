@@ -7,6 +7,7 @@ local U = require 'shared.utils'
 local Store = require 'server.store'
 local DB = require 'server.db'
 local Bridge = require 'bridge.server'
+local Saver = require 'server.saver'
 local Snapshots = require 'server.snapshots'
 local Spawner = require 'server.spawner'
 local Exclusions = require 'server.exclusions'
@@ -180,7 +181,8 @@ function Persist.onExternalRemoval(rec)
                 Persist.unregister(rec.id, 'garage:' .. tostring(state))
                 return
             end
-            rec.citizenid = citizenid or rec.citizenid
+            -- propriétaire changé (vente, transfert) : index et base mis à jour
+            if citizenid and Store.setCitizen(rec, citizenid) then Saver.markDirty(rec, Store.D.META) end
         end
         -- Toujours « sorti » : supprimé par un script tiers
         if config.Policies.externalDelete == 'drop' then

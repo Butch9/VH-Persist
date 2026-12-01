@@ -671,6 +671,26 @@ for bucket, chunks in pairs(Store.chunks) do
 end
 check('compteurs et cellules par chunk cohérents après tous les scénarios', bad == 0, bad)
 
+-- Index par propriétaire cohérent avec les records
+local badCit, indexed = 0, 0
+for cid, set in pairs(Store.byCitizen) do
+    for id in pairs(set) do
+        indexed = indexed + 1
+        local rec = Store.records[id]
+        if not rec or rec.citizenid ~= cid then badCit = badCit + 1 end
+    end
+end
+local withOwner = 0
+for _, rec in pairs(Store.records) do if rec.citizenid then withOwner = withOwner + 1 end end
+check('index par propriétaire cohérent', badCit == 0 and indexed == withOwner, ('%d/%d'):format(indexed, withOwner))
+
+-- Changement de propriétaire détecté au contrôle garage : index + sauvegarde
+local own
+for _, rec in pairs(Store.records) do if rec.vehicleId and rec.spawnState == 'data' then own = rec break end end
+local previousOwner = own.citizenid
+local okSet = Store.setCitizen(own, 'NOUVEAU1')
+check('changement de propriétaire : index mis à jour', okSet and Store.idsOf('NOUVEAU1')[own.id] and not (Store.idsOf(previousOwner) or {})[own.id])
+
 -- 27. /pprofile : toutes les statistiques sont lisibles (pas de valeur manquante)
 local profOk, profLines = pcall(require('server.admin').profile)
 check('/pprofile : statistiques complètes', profOk and type(profLines) == 'table' and #profLines >= 8, profLines)

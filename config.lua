@@ -58,7 +58,7 @@ return {
     },
 
     Database = {
-        -- Crée les tables au démarrage si elles n'existent pas (lit sql/install.sql).
+        -- Applique au démarrage les migrations SQL manquantes (sql/migrations/, table persist_schema).
         autoInstall = true,
     },
 

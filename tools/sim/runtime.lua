@@ -99,6 +99,10 @@ function R.clientSends(src, name, ...)
     end)
 end
 
+function TriggerLatentClientEvent(name, target, _, ...)
+    return TriggerClientEvent(name, target, ...)
+end
+
 function TriggerClientEvent(name, target, ...)
     R.clientEvents[#R.clientEvents + 1] = { name = name, target = target, args = table.pack(...) }
     local h = R.clientHandlers and R.clientHandlers[name]

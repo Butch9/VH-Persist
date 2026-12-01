@@ -78,7 +78,7 @@ Aucune modification des ressources Qbox n'est nécessaire.
    # Utiliser « set », PAS « setr » : l'URL ne doit pas être envoyée aux clients.
    set qbx_persistence_webhook "https://discord.com/api/webhooks/..."
    ```
-3. Base de données : les tables sont créées automatiquement au démarrage (`Database.autoInstall = true`). Sinon, importer `sql/install.sql`.
+3. Base de données : les tables sont créées et mises à jour automatiquement au démarrage (`Database.autoInstall = true`), via les migrations versionnées de `sql/migrations/` (suivies dans la table `persist_schema`). Sans ce réglage, importer les fichiers de `sql/migrations/` dans l'ordre.
    Optionnel : `sql/optional_fk.sql` ajoute une clé étrangère `ON DELETE CASCADE` vers `player_vehicles`.
 4. Permissions : les commandes staff sont réservées au groupe ACE `Permissions.group` (`group.admin` par défaut). La ressource accorde à ce groupe l'ACE `qbx_persistence.staff`, vérifiée par chaque callback staff.
 5. Vérifier la [checklist d'intégration](#12-checklist-dintégration), puis dérouler [`TESTS.md`](TESTS.md) avec `Debug = true`.
@@ -184,7 +184,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 
 | Dossier | Contenu |
 |---|---|
-| `server/` | `main` (démarrage, arrêts), `store` (RAM, index spatial, LRU), `db`, `streamer` (proximité, file de spawn, despawn), `spawner`, `antidupe`, `saver` (write-behind), `snapshots` (réception de l'état client), `persist`, `security`, `net` (seuls events réseau), `exclusions`, `policies`, `player` (menu + exports), `admin`, `commands`, `loadtest` |
+| `server/` | `main` (démarrage, arrêts), `store` (RAM, index), `db` (requêtes, migrations), `streamer` (spawn / despawn), `proximity` (joueurs), `spawner`, `antidupe`, `saver` (write-behind), `snapshots` (état client), `persist`, `security`, `net` (seuls events réseau), `exclusions`, `policies`, `player` (menu + exports), `admin`, `commands`, `loadtest` |
 | `client/` | `apply`, `snapshot`, `deformation`, `menus`, `debug`, `main` |
 | `bridge/` | un adaptateur par ressource externe (`<catégorie>/<nom>/server.lua` et `client.lua`) |
 | `shared/` | utilitaires (chunks, JSON canonique), locales |
@@ -293,7 +293,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 
 **Environnement**
 - [ ] Version d'artifact FXServer avec `SetEntityOrphanMode` et `CreateVehicleServerSetter` (récente), OneSync Infinity actif.
-- [ ] `oxmysql` connecté à MariaDB 10.6+. Le compte SQL peut faire `CREATE TABLE`, sinon importer `sql/install.sql`.
+- [ ] `oxmysql` connecté à MariaDB 10.6+. Le compte SQL peut faire `CREATE TABLE`, sinon importer `sql/migrations/` dans l'ordre.
 - [ ] Ordre des `ensure` respecté.
 
 **qbx_vehicles / qbx_garages** (`Config.Garage`)
@@ -348,11 +348,25 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Lint | `luacheck` + `.luacheckrc` | variables, portée ; chaque natif utilisé est listé après relecture, un natif inconnu ou mal orthographié déclenche un avertissement |
 | Cohérence | `tools/check.sh` | locales FR/EN identiques et complètes, events/callbacks émis ↔ enregistrés |
 | Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, empreinte rapide, index spatial, compteurs par chunk, LRU (29 tests) |
-| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports (107 scénarios, dont la cohérence des compteurs par chunk et /pprofile) |
+| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports (109 scénarios, dont la cohérence des index et /pprofile) |
 | Client simulé | `tools/client_test.lua` | application des props, position (sous la map / eau / pont), déformation (format compatible avec le validateur serveur, réapplication), snapshots (sortie, moteur, dégâts, demande), menus, overlay, aucun thread au repos (49 tests) |
 | Resmon simulé | `tools/resmon_sim.lua` | coût CPU par image dans 13 scénarios serveur/client, comparé aux cibles (voir docs/RESMON.md). Lancé par `RESMON=1 ./tools/check.sh` (≈ 5 min) |
 | Fuzz | `tools/fuzz_test.lua [graine]` | JSON canonique (aller-retour, ordre des clés), assainissement des props et de la déformation sur des milliers d'entrées aléatoires et hostiles (5 graines) |
-| SQL réel | `tools/db_test.lua` | requêtes réelles contre MariaDB : installation idempotente, index, lots, rollback, adaptateur garage sur le schéma `player_vehicles` de qbx_vehicles, clé étrangère optionnelle, injection (45 tests). Ignoré si aucun MariaDB local ; utilise une base dont le nom contient `test` |
+| SQL réel | `tools/db_test.lua` | requêtes réelles contre MariaDB : installation idempotente, index, lots, rollback, adaptateur garage sur le schéma `player_vehicles` de qbx_vehicles, clé étrangère optionnelle, injection (46 tests). Ignoré si aucun MariaDB local ; utilise une base dont le nom contient `test` |
+
+**Vérification automatique** : `.github/workflows/check.yml` lance `./tools/check.sh` à chaque push (avec une base MariaDB de test). Un push qui casse un test apparaît en rouge sur GitHub.
+
+**Versions** : `version` dans `fxmanifest.lua` (SemVer) et [`CHANGELOG.md`](CHANGELOG.md) pour chaque version.
+
+**Bonnes pratiques FiveM / Lua appliquées**
+- Lua 5.4 et `use_experimental_fxv2_oal`. Modules chargés par `require` (convention Qbox), aucune variable globale (vérifié par luacheck).
+- Un module par responsabilité. Ressources externes isolées dans `bridge/`, aucune modification de Qbox.
+- Côté client, aucune tâche permanente. Les boucles de fond sont protégées (`U.every`) : une erreur est journalisée sans arrêter la tâche.
+- Gros envois réseau en événement latent (`TriggerLatentClientEvent`). Les props ne sont envoyées qu'au propriétaire réseau, jamais diffusées par statebag.
+- Serveur autoritaire : seuls 3 events réseau, validés et limités en débit. Permissions ACE, requêtes SQL paramétrées.
+- Tables indexées par joueur ou par entité nettoyées à la déconnexion ou à la suppression (pas de fuite mémoire).
+- Pas de parcours de tous les véhicules dans les chemins fréquents : index par chunk, par propriétaire et par plaque.
+- Schéma SQL versionné (`sql/migrations/`), config entièrement commentée, aucun secret dans les fichiers partagés.
 
 - `tools/sim/runtime.lua` simule le runtime FiveM (threads, temps virtuel, entités, propriétaire réseau = joueur le plus proche, statebags, oxmysql, ox_lib). Ce n'est **pas** une émulation de GTA/OneSync : il vérifie la logique. Le rendu, la physique et les vrais natifs restent couverts par [`TESTS.md`](TESTS.md).
 

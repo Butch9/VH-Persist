@@ -1,0 +1,35 @@
+# Vérification automatique à chaque push : syntaxe, lint, locales, events,
+# tests unitaires, simulations serveur/client, fuzz et tests SQL sur MariaDB.
+name: Vérifications
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Outils (Lua 5.4, luacheck, client MariaDB)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q lua5.4 liblua5.4-dev luarocks mariadb-client
+          sudo luarocks install luacheck
+
+      - name: Connexion à la base de test
+        run: printf '[client]\nhost=127.0.0.1\nport=3306\nuser=root\n' > ~/.my.cnf
+
+      - name: ./tools/check.sh
+        run: ./tools/check.sh

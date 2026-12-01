@@ -1,6 +1,7 @@
--- qbx_persistence : installation / migration (MariaDB 10.6+)
--- Idempotent : peut être relancé sans risque.
--- La ressource exécute aussi ce fichier au démarrage si Database.autoInstall = true.
+-- Migration 001 : tables de qbx_persistence (MariaDB 10.6+)
+-- Idempotente (IF NOT EXISTS) : peut être relancée sans risque.
+-- Appliquée automatiquement au démarrage (Database.autoInstall = true), une seule fois
+-- (table persist_schema). Ne pas modifier une migration déjà livrée : en ajouter une nouvelle.
 -- (Ne pas mettre de point-virgule dans les commentaires : le fichier est découpé sur ce caractère.)
 
 -- Métadonnées légères : seule table lue intégralement au démarrage

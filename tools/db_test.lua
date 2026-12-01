@@ -156,11 +156,13 @@ local Saver = require 'server.saver'
 local Bridge = require 'bridge.server'
 local garage = Bridge.garage
 
--- 1. Installation idempotente
-DB.install()
-DB.install()
+-- 1. Migrations : appliquées une fois, relance sans effet
+DB.migrate()
+DB.migrate()
 local tables = runRows("SHOW TABLES LIKE 'persist_%'") or {}
-check('install : 3 tables créées (idempotent)', #tables == 3, #tables)
+check('migrations : 3 tables + persist_schema', #tables == 4, #tables)
+local versions = runRows('SELECT version, name FROM persist_schema ORDER BY version') or {}
+check('migrations : version 1 enregistrée une seule fois', #versions == 1 and versions[1].version == 1, #versions)
 local idx = runRows('SHOW INDEX FROM persist_vehicles') or {}
 local keys = {}
 for _, r in ipairs(idx) do keys[r.Key_name] = (keys[r.Key_name] or '') .. r.Column_name .. ',' end

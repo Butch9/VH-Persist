@@ -166,11 +166,8 @@ function Saver.flushAsync()
 end
 
 function Saver.start()
-    CreateThread(function()
-        while true do
-            Wait(config.Save.flushInterval * 1000)
-            Saver.flush(true) -- découpé : pas de pic
-        end
+    U.every('flush', config.Save.flushInterval * 1000, function()
+        Saver.flush(true) -- découpé : pas de pic
     end)
 end
 

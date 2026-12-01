@@ -46,7 +46,11 @@ end
 
 local function boot()
     local t0 = U.nowMs()
-    DB.install()
+    local migrated, err = pcall(DB.migrate)
+    if not migrated then
+        U.warn('base de données : %s — démarrage interrompu', tostring(err))
+        return
+    end
 
     local rows = DB.loadAll()
     local states = Bridge.garage.enabled and Bridge.garage.getStatesForPersisted() or nil

@@ -272,15 +272,15 @@ local function debugPayload(src)
     }
 end
 
-CreateThread(function()
-    while true do
-        Wait(cfg.debugInterval)
-        for src in pairs(debugSubs) do
-            if GetPlayerPed(src) ~= 0 then
-                TriggerClientEvent('qbx_persistence:client:debugData', src, debugPayload(src))
-            else
-                debugSubs[src] = nil
-            end
+-- Envoi « latent » (débit limité) : jusqu'à ~20 Ko toutes les 2 s, sans saturer le réseau
+local DEBUG_BPS = 50000
+
+U.every('overlay de debug', cfg.debugInterval, function()
+    for src in pairs(debugSubs) do
+        if GetPlayerPed(src) ~= 0 then
+            TriggerLatentClientEvent('qbx_persistence:client:debugData', src, DEBUG_BPS, debugPayload(src))
+        else
+            debugSubs[src] = nil
         end
     end
 end)

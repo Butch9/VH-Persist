@@ -134,14 +134,12 @@ end
 
 function Policies.start()
     if cfg.abandonDays <= 0 then return end
-    CreateThread(function()
-        Wait(60000)
-        while true do
-            local ok, err = pcall(Policies.checkAbandoned)
-            if not ok then U.warn('abandon : %s', tostring(err)) end
-            Wait(cfg.abandonCheckInterval * 1000)
-        end
-    end)
+    -- premier passage 60 s après le démarrage, puis toutes les abandonCheckInterval s
+    local first = true
+    U.every('abandon', function()
+        if first then first = false return 60000 end
+        return cfg.abandonCheckInterval * 1000
+    end, Policies.checkAbandoned)
 end
 
 return Policies

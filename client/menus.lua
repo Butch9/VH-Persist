@@ -64,6 +64,7 @@ function Menus.openMyVehicles()
 end
 
 RegisterCommand(config.Commands.myVehicles, function() Menus.openMyVehicles() end, false)
+TriggerEvent('chat:addSuggestion', '/' .. config.Commands.myVehicles, L('my_vehicles_title'))
 if config.Commands.myVehiclesKey and config.Commands.myVehiclesKey ~= '' then
     RegisterKeyMapping(config.Commands.myVehicles, L('my_vehicles_title'), 'keyboard', config.Commands.myVehiclesKey)
 end

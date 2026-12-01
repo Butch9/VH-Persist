@@ -24,6 +24,21 @@ function U.warn(fmt, ...)
 end
 
 -------------------------------------------------------------------------------
+-- Boucle de fond protégée : une erreur est journalisée sans arrêter la boucle
+-- (sinon une seule erreur Lua stopperait la tâche jusqu'au redémarrage).
+-- interval : millisecondes, ou fonction qui les renvoie (relue à chaque tour).
+-------------------------------------------------------------------------------
+function U.every(name, interval, fn)
+    CreateThread(function()
+        while true do
+            Wait(type(interval) == 'function' and interval() or interval)
+            local ok, err = pcall(fn)
+            if not ok then U.warn('%s : %s', name, tostring(err)) end
+        end
+    end)
+end
+
+-------------------------------------------------------------------------------
 -- Temps (os.nanotime est une extension CfxLua ; repli sur os.clock)
 -------------------------------------------------------------------------------
 local nanotime = os.nanotime

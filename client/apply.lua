@@ -119,6 +119,11 @@ RegisterNetEvent('qbx_persistence:client:apply', function(netId, token, propsJso
     local correction = Apply.validatePosition(vehicle)
     if Apply.suppressDamage[vehicle] then
         Apply.suppressDamage[vehicle] = GetGameTimer() + 3000
+        -- nettoyage même si aucun dégât n'arrive ensuite (pas de fuite)
+        SetTimeout(3500, function()
+            local untilMs = Apply.suppressDamage[vehicle]
+            if untilMs and untilMs <= GetGameTimer() then Apply.suppressDamage[vehicle] = nil end
+        end)
     end
     U.debug('apply netId=%s ok', netId)
     TriggerServerEvent('qbx_persistence:server:applied', netId, token, correction)
@@ -127,15 +132,19 @@ end)
 -- Invincibilité : appliquée localement par chaque client qui a l'entité.
 -- À VÉRIFIER : comportement lors d'une migration de propriétaire.
 AddStateBagChangeHandler('qbxp:inv', nil, function(bagName, _, value)
-    local entity = GetEntityFromStateBagName(bagName)
-    local deadline = GetGameTimer() + 2000
-    while entity == 0 and GetGameTimer() < deadline do
-        Wait(100)
-        entity = GetEntityFromStateBagName(bagName)
-    end
-    if entity == 0 then return end
-    SetEntityInvincible(entity, value == true)
-    SetVehicleCanBeVisiblyDamaged(entity, value ~= true)
+    -- l'entité peut ne pas encore exister côté client : attente dans un thread,
+    -- jamais dans le handler lui-même
+    CreateThread(function()
+        local entity = GetEntityFromStateBagName(bagName)
+        local deadline = GetGameTimer() + 2000
+        while entity == 0 and GetGameTimer() < deadline do
+            Wait(100)
+            entity = GetEntityFromStateBagName(bagName)
+        end
+        if entity == 0 then return end
+        SetEntityInvincible(entity, value == true)
+        SetVehicleCanBeVisiblyDamaged(entity, value ~= true)
+    end)
 end)
 
 return Apply

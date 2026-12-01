@@ -47,7 +47,7 @@ s_reg = scan(r"RegisterNetEvent\('(qbx_persistence:server:[\w:]+)'", server)
 c_reg = scan(r"RegisterNetEvent\('(qbx_persistence:client:[\w:]+)'", client)
 c_emit = scan(r"TriggerServerEvent\('(qbx_persistence:[\w:]+)'", client)
 # émis par le serveur : tout littéral 'qbx_persistence:client:...' (TriggerClientEvent direct ou via un helper)
-s_emit = scan(r"'(qbx_persistence:client:[\w:]+)'", server)
+s_emit = scan(r"'(qbx_persistence:client:[\w:]+)'", server)  # TriggerClientEvent / TriggerLatentClientEvent / helpers
 s_cb = scan(r"(?:lib\.callback\.register|staffCallback)\('(qbx_persistence:[\w:]+)'", server)
 c_cb = scan(r"lib\.callback\.await\('(qbx_persistence:[\w:]+)'", client)
 ok = True

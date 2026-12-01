@@ -103,13 +103,10 @@ RegisterNetEvent('qbx_persistence:server:candidate', function(netId)
 end)
 
 -- Nettoyage périodique du cache négatif
-CreateThread(function()
-    while true do
-        Wait(300000)
-        local now = os.time()
-        for plate, exp in pairs(negativeCache) do
-            if exp <= now then negativeCache[plate] = nil end
-        end
+U.every('cache des candidats', 300000, function()
+    local now = os.time()
+    for plate, exp in pairs(negativeCache) do
+        if exp <= now then negativeCache[plate] = nil end
     end
 end)
 

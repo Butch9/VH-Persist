@@ -344,3 +344,21 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 - ✔ Les véhicules apparaissent toujours avant d'être à portée de vue (≈ 110–150 m), les plus proches d'abord.
 - ✔ `/pprofile` : « spawn » (moyenne par tick) nettement inférieur à « véhicules en jeu » hors zone dense.
 - ✔ Dans la zone de 400 : jamais plus de `maxPerPlayer` (80) véhicules autour de soi.
+
+## Version 1.1.0 : bonnes pratiques (2026-12-01)
+
+### V.1 Migrations SQL
+- ▶ Base vide, `autoInstall = true`, démarrer la ressource → ✔ console « migration SQL 001_tables appliquée » ;
+  table `persist_schema` avec une ligne (version 1).
+- ▶ Redémarrer la ressource → ✔ aucune migration rejouée, aucune erreur.
+- ▶ Base existante (installée avec l'ancien `install.sql`) → ✔ la migration 001 passe sans erreur (`IF NOT EXISTS`).
+- ▶ Supprimer les droits CREATE de l'utilisateur SQL → ✔ « démarrage interrompu », la ressource ne tourne pas à moitié.
+
+### V.2 Robustesse et réseau
+- ▶ Une erreur dans une tâche de fond (ex. flush) → ✔ un avertissement en console, la tâche continue au cycle suivant.
+- ▶ `/pdebug` avec 300 véhicules autour → ✔ pas d'à-coup réseau (envoi latent), overlay mis à jour.
+- ▶ Taper `/` dans le chat → ✔ la commande « Mes véhicules » est suggérée avec sa description.
+
+### V.3 Propriétaire
+- ▶ Transférer un véhicule persistant à un autre joueur (garage/concession), redémarrer → ✔ le nouveau propriétaire
+  le voit dans « Mes véhicules », l'ancien non.

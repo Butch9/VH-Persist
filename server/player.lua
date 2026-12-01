@@ -36,11 +36,14 @@ function Player.summary(rec)
     }
 end
 
+--- Véhicules persistants d'un propriétaire (index : pas de parcours de tous les véhicules).
 function Player.listFor(citizenid)
     local out = {}
-    if not citizenid then return out end
-    for _, rec in pairs(Store.records) do
-        if rec.citizenid == citizenid then out[#out + 1] = Player.summary(rec) end
+    local ids = Store.idsOf(citizenid)
+    if not ids then return out end
+    for id in pairs(ids) do
+        local rec = Store.records[id]
+        if rec then out[#out + 1] = Player.summary(rec) end
     end
     table.sort(out, function(a, b) return a.id < b.id end)
     return out
