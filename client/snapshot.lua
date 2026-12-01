@@ -3,6 +3,7 @@
     Appelé uniquement sur événement (sortie, moteur coupé, dégâts, demande serveur).
 ]]
 local Bridge = require 'bridge.client'
+local Deform = require 'client.deformation'
 
 local Snapshot = {}
 
@@ -25,6 +26,8 @@ function Snapshot.build(vehicle)
             destroyed = IsEntityDead(vehicle) or GetVehicleEngineHealth(vehicle) <= -3900.0,
             submerged = GetEntitySubmergedLevel(vehicle),
         },
+        -- string = déformé, false = intact, nil = désactivé (inchangé côté serveur)
+        deform = Deform.sample(vehicle),
     }
 end
 

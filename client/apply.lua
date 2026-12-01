@@ -5,6 +5,7 @@
 local config = require 'config'
 local U = require 'shared.utils'
 local Bridge = require 'bridge.client'
+local Deform = require 'client.deformation'
 
 local cfg = config.Streaming
 local ENGINE = 8 -- Store.F.ENGINE (voir server/store.lua)
@@ -54,6 +55,19 @@ RegisterNetEvent('qbx_persistence:client:apply', function(netId, token, propsJso
         lib.setVehicleProperties(vehicle, data.p)
         Bridge.fuel.set(vehicle, data.p.fuelLevel)
         if type(data.x) == 'table' and data.x.mileage then Bridge.mileage.set(vehicle, data.x.mileage) end
+    end
+
+    if type(deform) == 'string' and deform ~= '' then
+        Deform.apply(vehicle, deform)
+        -- SetVehicleDamage modifie aussi les santés et peut casser des éléments :
+        -- on ré-applique l'état d'usure enregistré.
+        if data and type(data.p) == 'table' and DoesEntityExist(vehicle) then
+            local p = data.p
+            lib.setVehicleProperties(vehicle, {
+                bodyHealth = p.bodyHealth, engineHealth = p.engineHealth, tankHealth = p.tankHealth,
+                windows = p.windows, doors = p.doors, tyres = p.tyres,
+            })
+        end
     end
 
     if config.Save.restoreEngineState and type(flags) == 'number' and (flags & ENGINE) ~= 0 then

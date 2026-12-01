@@ -38,4 +38,44 @@ function Security.canReport(src, entity)
     return true
 end
 
+-------------------------------------------------------------------------------
+-- Déformation : "gx,gy,gz|i:dx:dy:dz;..." (voir client/deformation.lua)
+-- Renvoie la chaîne normalisée, false (intact) ou nil + raison (rejet).
+-------------------------------------------------------------------------------
+local function surfacePoints(gx, gy, gz)
+    local total = gx * gy * gz
+    local inner = math.max(gx - 2, 0) * math.max(gy - 2, 0) * math.max(gz - 2, 0)
+    return total - inner
+end
+
+function Security.sanitizeDeform(value)
+    if value == false then return false end
+    if type(value) ~= 'string' then return nil, 'type' end
+    if #value > config.Deformation.maxChars then return nil, 'size' end
+    local gx, gy, gz, body = value:match('^(%d+),(%d+),(%d+)|(.+)$')
+    gx, gy, gz = tonumber(gx), tonumber(gy), tonumber(gz)
+    if not gx or gx < 1 or gx > 12 or gy < 1 or gy > 12 or gz < 1 or gz > 12 then return nil, 'grid' end
+    local maxIndex = surfacePoints(gx, gy, gz)
+
+    local parts, seen = {}, {}
+    for entry in body:gmatch('[^;]+') do
+        local i, dx, dy, dz = entry:match('^(%d+):([%-%d%.e]+):([%-%d%.e]+):([%-%d%.e]+)$')
+        i, dx, dy, dz = tonumber(i), tonumber(dx), tonumber(dy), tonumber(dz)
+        if not (i and dx and dy and dz) then return nil, 'entry' end
+        if i < 1 or i > maxIndex or seen[i] then return nil, 'index' end
+        if math.abs(dx) > 3.0 or math.abs(dy) > 3.0 or math.abs(dz) > 3.0 then return nil, 'range' end
+        seen[i] = true
+        parts[#parts + 1] = { i, dx, dy, dz }
+    end
+    if #parts == 0 then return false end
+    table.sort(parts, function(a, b) return a[1] < b[1] end)
+
+    local out = {}
+    for k = 1, #parts do
+        local e = parts[k]
+        out[k] = ('%d:%g:%g:%g'):format(e[1], e[2], e[3], e[4])
+    end
+    return ('%d,%d,%d|%s'):format(gx, gy, gz, table.concat(out, ';'))
+end
+
 return Security

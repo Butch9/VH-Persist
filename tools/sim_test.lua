@@ -281,6 +281,38 @@ R.advance(100)
 check('snapshot d\'un non-propriétaire refusé', Saver.stats.snapshots == snaps3)
 R.removePlayer(9)
 
+-- 14. Déformation : validation et stockage séparé
+local Security = require 'server.security'
+check('déformation valide normalisée', Security.sanitizeDeform('5,7,3|12:0.1:-0.2:0;3:0.05:0:0') == '5,7,3|3:0.05:0:0;12:0.1:-0.2:0')
+check('déformation : index hors grille rejeté', Security.sanitizeDeform('5,7,3|500:0.1:0:0') == nil)
+check('déformation : valeur aberrante rejetée', Security.sanitizeDeform('5,7,3|1:9:0:0') == nil)
+check('déformation : index en double rejeté', Security.sanitizeDeform('5,7,3|1:0.1:0:0;1:0.2:0:0') == nil)
+check('déformation : grille absurde rejetée', Security.sanitizeDeform('99,7,3|1:0.1:0:0') == nil)
+check('déformation : injection rejetée', Security.sanitizeDeform("5,7,3|1:0.1:0:0'); DROP TABLE x;--") == nil)
+check('déformation : trop longue rejetée', Security.sanitizeDeform('5,7,3|' .. ('1:0.1:0:0;'):rep(1000)) == nil)
+check('déformation : false = intacte', Security.sanitizeDeform(false) == false)
+
+R.movePlayer(1, someLive.x + 2.0, someLive.y)
+R.advance(2000)
+R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'damage',
+    { props = { plate = e.plate, model = e.model, color1 = 9 }, deform = '5,7,3|4:0.2:0:-0.1' })
+R.advance(100)
+check('déformation : stockée et marquée', (someLive.dirty & Store.D.DEFORM) ~= 0 and (someLive.flags & Store.F.DEFORMED) ~= 0)
+check('déformation : en cache lourd', Store.getHeavy(someLive.id).deform == '5,7,3|4:0.2:0:-0.1')
+R.advance(31000)
+local before = R.db.transactions
+R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'damage',
+    { props = { plate = e.plate, model = e.model, color1 = 9 }, deform = '5,7,3|4:0.2:0:-0.1' })
+R.advance(100)
+check('déformation identique : rien à écrire', (someLive.dirty & Store.D.DEFORM) == 0)
+R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'damage',
+    { props = { plate = e.plate, model = e.model, color1 = 9 }, deform = false })
+R.advance(100)
+check('réparation : déformation supprimée', (someLive.dirty & Store.D.DEFORM) ~= 0 and (someLive.flags & Store.F.DEFORMED) == 0
+    and Store.getHeavy(someLive.id).deform == nil)
+R.advance(31000)
+check('réparation : flush effectué', R.db.transactions > before and someLive.dirty == 0)
+
 print(('Streamer : dernier tick %.3f ms, max %.3f ms, file max %d'):format(
     Streamer.stats.lastTickMs, Streamer.stats.maxTickMs, Streamer.stats.queuePeak))
 print(('%d tests OK, %d échec(s)'):format(passed, failed))

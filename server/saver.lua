@@ -189,6 +189,7 @@ local function ensureHeavy(rec)
     local heavy = Store.getHeavy(rec.id)
     if heavy then return heavy end
     heavy = DB.loadHeavy(rec.id)
+    rec.deformHash = heavy.deform and GetHashKey(heavy.deform) or 0
     Store.putHeavy(rec.id, heavy)
     return heavy
 end
@@ -196,7 +197,7 @@ Saver.ensureHeavy = ensureHeavy
 
 local interactionReasons = { exit = true, engine = true }
 
---- payload = { props = table, extra = table|nil }
+--- payload = { props = table, extra = table|nil, deform = string|false|nil }
 function Saver.ingest(src, rec, entity, reason, payload)
     local props = payload.props
     if type(props) ~= 'table' then return false, 'bad_payload' end
@@ -233,6 +234,24 @@ function Saver.ingest(src, rec, entity, reason, payload)
         heavy.props = json
         Store.putHeavy(rec.id, heavy)
         bits = bits | D.PROPS | D.META
+    end
+
+    -- Déformation : nil = non mesurée (inchangée), false = intacte, string = déformée
+    if payload.deform ~= nil then
+        local deform, why = Security.sanitizeDeform(payload.deform)
+        if deform == nil then
+            Security.log(src, 'invalid-data', ('véhicule %s : déformation rejetée (%s)'):format(rec.id, tostring(why)))
+        else
+            local dhash = deform and GetHashKey(deform) or 0
+            if dhash ~= (rec.deformHash or 0) then
+                rec.deformHash = dhash
+                heavy.deform = deform or nil
+                heavy.dversion = 1
+                Store.putHeavy(rec.id, heavy)
+                rec.flags = U.setFlag(rec.flags, F.DEFORMED, deform ~= false)
+                bits = bits | D.DEFORM | D.META
+            end
+        end
     end
 
     local moved, flagsChanged = Saver.readServerState(rec, entity)

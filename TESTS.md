@@ -117,3 +117,32 @@ Avec `Debug = true`, chaque snapshot affiche `snapshot <id> (<raison>) de <joueu
 ### 4.4 Résilience
 - ▶ Couper MariaDB 1 min pendant que des véhicules changent, puis la relancer.
   ✔ Console : `flush : échec d'une transaction…` puis, au flush suivant, écriture réussie (aucune perte).
+
+---
+
+## Phase 5 — Déformation
+
+Hors jeu : validation/stockage/suppression de la déformation couverts par la simulation (49 tests).
+
+### 5.1 Sauvegarde
+- ▶ Percuter un mur avec un véhicule persistant (avant enfoncé), descendre.
+- ✔ Console (debug) : snapshot avec `bits` incluant DEFORM (4) ; en base, une ligne dans `persist_vehicle_deformation`
+  au format `5,7,3|i:dx:dy:dz;…` (quelques dizaines de points maximum).
+- ▶ Véhicule neuf (jamais touché) → ✔ **aucune** ligne de déformation.
+
+### 5.2 Restauration
+- ▶ S'éloigner (> 200 m) puis revenir, ou redémarrer le serveur.
+- ✔ Le véhicule réapparaît **enfoncé au même endroit** (forme approximative, cf. limites).
+- ✔ F8 (debug) : `déformation passe N : X/Y points à compléter`, convergence en ≤ 6 passes.
+- ✔ Santé moteur/carrosserie, vitres cassées, portes arrachées, pneus crevés : identiques à l'avant-respawn.
+- ✔ Aucun gel/saccade visible pendant la réapplication.
+
+### 5.3 Réparation
+- ▶ Réparer le véhicule (mécano / `/fix`), descendre.
+- ✔ La ligne `persist_vehicle_deformation` est supprimée au flush suivant ; au respawn, véhicule intact.
+
+### 5.4 Réglages à faire en jeu
+- ▶ Comparer avant/après sur 3 modèles (berline, SUV, moto).
+- Si la déformation restaurée est trop faible : augmenter `Deformation.damageMultiplier` ; trop forte ou « explosive » :
+  le baisser ou réduire `radius`. Noter les valeurs retenues.
+- ▶ Tester `grid = { x = 4, y = 5, z = 2 }` (rapide) et `{ x = 6, y = 9, z = 3 }` (précis) et comparer.

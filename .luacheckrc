@@ -35,6 +35,7 @@ read_globals = {
     'HasCollisionLoadedAroundEntity', 'RequestCollisionAtCoord', 'GetIsVehicleEngineRunning',
     'SetVehicleEngineOn', 'SetVehicleFuelLevel', 'GetVehicleFuelLevel', 'SetEntityInvincible',
     'SetVehicleCanBeVisiblyDamaged', 'IsEntityDead', 'GetEntitySubmergedLevel',
+    'GetModelDimensions', 'GetVehicleDeformationAtPos', 'SetVehicleDamage', 'GetVehicleHandlingFloat',
 }
 
 files['fxmanifest.lua'] = {
