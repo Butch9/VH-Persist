@@ -17,9 +17,26 @@ local function onDriverExit(vehicle)
     end
 end
 
+--- Boucle légère (1 s) active UNIQUEMENT quand on conduit un véhicule persistant :
+--- détecte « moteur coupé ».
+local function watchEngine(vehicle)
+    if not Snapshot.isPersistent(vehicle) then return end
+    CreateThread(function()
+        local wasOn = GetIsVehicleEngineRunning(vehicle)
+        while driving == vehicle and DoesEntityExist(vehicle) do
+            Wait(config.Save.engineCheckInterval)
+            if driving ~= vehicle or not DoesEntityExist(vehicle) then break end
+            local on = GetIsVehicleEngineRunning(vehicle)
+            if wasOn and not on then Snapshot.send(vehicle, 'engine') end
+            wasOn = on
+        end
+    end)
+end
+
 lib.onCache('seat', function(seat)
-    if seat == -1 and cache.vehicle then
+    if seat == -1 and cache.vehicle and driving ~= cache.vehicle then
         driving = cache.vehicle
+        watchEngine(driving)
     end
 end)
 
@@ -28,6 +45,24 @@ lib.onCache('vehicle', function(vehicle, old)
         driving = nil
         onDriverExit(old)
     end
+end)
+
+-- Dégâts : un seul snapshot après une rafale de dégâts (anti-rebond), envoyé
+-- par le propriétaire réseau du véhicule.
+local pendingDamage = {}
+
+AddEventHandler('gameEventTriggered', function(name, args)
+    if name ~= 'CEventNetworkEntityDamage' then return end
+    local victim = args[1]
+    if not victim or pendingDamage[victim] or GetEntityType(victim) ~= 2 then return end
+    if not Snapshot.isPersistent(victim) or NetworkGetEntityOwner(victim) ~= cache.playerId then return end
+    pendingDamage[victim] = true
+    SetTimeout(config.Save.damageDebounce, function()
+        pendingDamage[victim] = nil
+        if DoesEntityExist(victim) and NetworkGetEntityOwner(victim) == cache.playerId then
+            Snapshot.send(victim, 'damage')
+        end
+    end)
 end)
 
 -- Le serveur demande l'état d'un véhicule dont on est propriétaire réseau

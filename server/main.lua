@@ -66,7 +66,7 @@ local function boot()
             Store.add(rec)
             -- taille de chunk modifiée depuis la dernière sauvegarde ?
             if rec.cx ~= row.chunk_x or rec.cy ~= row.chunk_y then
-                rec.dirty = rec.dirty | Store.D.META
+                Saver.markDirty(rec, Store.D.META)
             end
         end
     end
@@ -78,6 +78,7 @@ local function boot()
 
     Spawner.adoptExisting()
     Streamer.start()
+    Saver.start()
 
     U.info('%d véhicule(s) persistant(s) chargé(s) en %.1f ms', Store.count, U.nowMs() - t0)
 end
@@ -87,20 +88,59 @@ MySQL.ready(function()
 end)
 
 -------------------------------------------------------------------------------
--- Arrêt : sauvegarde de l'état serveur des véhicules en jeu
+-- Sauvegardes d'arrêt
 -------------------------------------------------------------------------------
-AddEventHandler('onResourceStop', function(name)
-    if name ~= RESOURCE then return end
-    local queries = {}
+--- Relit l'état serveur (position, verrou…) de toutes les entités en jeu. Non bloquant.
+local function captureServerState()
     for id, entity in pairs(Store.live) do
         local rec = Store.records[id]
         if rec and rec.applied and DoesEntityExist(entity) then
             local moved, flagsChanged = Saver.readServerState(rec, entity)
-            if moved > 0.05 or flagsChanged then rec.dirty = rec.dirty | Store.D.META end
+            if moved > 0.05 or flagsChanged then Saver.markDirty(rec, Store.D.META) end
         end
     end
-    for _, rec in pairs(Store.records) do
-        if rec.dirty ~= 0 then Saver.buildQueries(rec, rec.dirty, queries) end
+end
+
+--- Demande en parallèle un snapshot complet à chaque propriétaire réseau. Bloquant (≤ timeout).
+local function snapshotAllLive(timeout)
+    local pending = 0
+    for id in pairs(Store.live) do
+        local rec = Store.records[id]
+        if rec and rec.spawnState == 'live' then
+            pending = pending + 1
+            CreateThread(function()
+                pcall(Saver.captureLive, rec, true)
+                pending = pending - 1
+            end)
+        end
     end
-    DB.transactionAsync(queries)
+    local deadline = GetGameTimer() + timeout
+    while pending > 0 and GetGameTimer() < deadline do Wait(50) end
+end
+
+-- Restart planifié txAdmin : snapshot complet à T-60 s puis flush (et à nouveau à T-10 s si annoncé)
+AddEventHandler('txAdmin:events:scheduledRestart', function(data)
+    local secs = type(data) == 'table' and tonumber(data.secondsRemaining) or nil
+    if not secs or secs > 60 then return end
+    U.info('restart planifié dans %d s : sauvegarde complète', secs)
+    CreateThread(function()
+        snapshotAllLive(3000)
+        Saver.flush()
+    end)
+end)
+
+-- Arrêt du serveur via txAdmin : le délai est court, état serveur + flush
+AddEventHandler('txAdmin:events:serverShuttingDown', function()
+    U.info('arrêt du serveur : sauvegarde')
+    captureServerState()
+    CreateThread(function() Saver.flush() end)
+end)
+
+AddEventHandler('onResourceStop', function(name)
+    if name ~= RESOURCE then return end
+    captureServerState()
+    -- À VÉRIFIER : les requêtes envoyées à oxmysql depuis une ressource qui s'arrête
+    -- sont exécutées (le callback, lui, ne revient pas). D'où les flushs txAdmin en amont.
+    local n = Saver.flushAsync()
+    if n > 0 then U.info('arrêt : %d lot(s) de sauvegarde envoyé(s)', n) end
 end)

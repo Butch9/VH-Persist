@@ -17,6 +17,7 @@ local Store = require 'server.store'
 local Bridge = require 'bridge.server'
 local Spawner = require 'server.spawner'
 local Persist = require 'server.persist'
+local Saver = require 'server.saver'
 
 local cfg = config.Streaming
 local records = Store.records
@@ -330,8 +331,12 @@ end
 -------------------------------------------------------------------------------
 -- Passe sur les véhicules en jeu : position + despawn
 -------------------------------------------------------------------------------
---- Point d'extension (phases suivantes) : réagir au déplacement d'un véhicule en jeu.
-function Streamer.onLiveMoved(rec, entity, moved) end -- luacheck: ignore 212
+--- Un véhicule en jeu s'est déplacé depuis le tick précédent.
+function Streamer.onLiveMoved(rec, entity, moved)
+    Saver.markDirty(rec, Store.D.META)
+    -- déplacé sans conducteur (poussé, remorqué, percuté) : snapshot quand il s'immobilise
+    if GetPedInVehicleSeat(entity, -1) == 0 then rec.unattendedMove = true end
+end
 
 --- Filet de sécurité : un véhicule non persisté porte la plaque d'un véhicule
 --- persistant en jeu (doublon). La copie récente (celle du joueur) gagne.
@@ -360,7 +365,13 @@ local function liveMaintenance()
         if rec and rec.spawnState == 'live' and DoesEntityExist(entity) then
             local c = GetEntityCoords(entity)
             local moved = Store.setPosition(rec, c.x, c.y, c.z, GetEntityHeading(entity), GetEntityRoutingBucket(entity))
-            if moved > 0.05 then Streamer.onLiveMoved(rec, entity, moved) end
+            if moved > 0.05 then
+                Streamer.onLiveMoved(rec, entity, moved)
+            elseif rec.unattendedMove then
+                -- immobile depuis un tick : on récupère l'état complet (dégâts du remorquage…)
+                rec.unattendedMove = nil
+                CreateThread(function() Saver.requestSnapshot(rec) end)
+            end
 
             if nearestPlayerD2(rec.x, rec.y, rec.bucket, despawnRing) > despawnR2 then
                 rec.spawnState = 'despawning'

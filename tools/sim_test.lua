@@ -223,6 +223,64 @@ R.advance(100)
 check('plaque clonée sur autre modèle refusée', okFake == false and errFake == 'model_mismatch', errFake)
 DeleteEntity(fake)
 
+-- 11. Write-behind : flush par lots, delta, reprise après échec
+local Saver = require 'server.saver'
+R.advance(31000) -- un flush complet
+check('flush : plus rien de sale après un flush', Saver.dirtyCount == 0, Saver.dirtyCount)
+local someLive
+for _, rec in pairs(Store.records) do if rec.spawnState == 'live' and rec.vehicleId then someLive = rec break end end
+local snapBefore = Saver.stats.snapshots
+local e = R.entities[someLive.entity]
+local function sendSnap(props)
+    R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'exit',
+        { props = props, extra = { engineOn = false } })
+end
+local function playerAt(x, y) R.movePlayer(1, x, y) end
+playerAt(someLive.x + 2.0, someLive.y)
+R.advance(2000)
+sendSnap({ plate = e.plate, model = e.model, color1 = 5 })
+R.advance(100)
+check('snapshot reçu', Saver.stats.snapshots == snapBefore + 1, Saver.stats.snapshots)
+check('snapshot modifié → record sale (PROPS)', (someLive.dirty & Store.D.PROPS) ~= 0, someLive.dirty)
+R.advance(31000)
+check('flush → record propre', someLive.dirty == 0 and Saver.dirtyCount == 0, someLive.dirty)
+check('flush groupé en transaction', (R.db.lastTransactionSize or 0) >= 2, R.db.lastTransactionSize)
+sendSnap({ model = e.model, color1 = 5, plate = e.plate })
+R.advance(100)
+-- (META reste marqué : une sortie de véhicule met à jour last_interaction)
+check('snapshot identique (ordre des clés différent) → props non réécrites', someLive.dirty & Store.D.PROPS == 0, someLive.dirty)
+
+-- plaque incohérente : rejet
+local snaps = Saver.stats.snapshots
+sendSnap({ plate = 'FAUSSE', model = e.model })
+R.advance(100)
+check('snapshot avec plaque incohérente rejeté', Saver.stats.snapshots == snaps)
+
+-- échec de transaction : les bits sont conservés
+sendSnap({ plate = e.plate, model = e.model, color1 = 9 })
+R.advance(100)
+R.failTransactions = true
+R.advance(31000)
+check('échec du flush : changements conservés', (someLive.dirty & Store.D.PROPS) ~= 0 and Saver.stats.failures > 0)
+R.failTransactions = false
+R.advance(31000)
+check('flush suivant : changements écrits', someLive.dirty == 0)
+
+-- 12. Véhicule poussé sans conducteur → snapshot quand il s'immobilise
+local snaps2 = Saver.stats.snapshots
+e.x = e.x + 4.0
+R.advance(4000)
+check('poussé puis immobile → snapshot demandé', Saver.stats.snapshots > snaps2, Saver.stats.snapshots - snaps2)
+check('position mise à jour', math.abs(someLive.x - e.x) < 0.01)
+
+-- 13. Un client non propriétaire et non conducteur ne peut pas envoyer de snapshot
+R.addPlayer(9, someLive.x + 10.0, someLive.y) -- le joueur 1 (à 2 m) reste propriétaire réseau
+local snaps3 = Saver.stats.snapshots
+R.clientSends(9, 'qbx_persistence:server:snapshot', e.netId, 'exit', { props = { plate = e.plate, model = e.model, color1 = 1 } })
+R.advance(100)
+check('snapshot d\'un non-propriétaire refusé', Saver.stats.snapshots == snaps3)
+R.removePlayer(9)
+
 print(('Streamer : dernier tick %.3f ms, max %.3f ms, file max %d'):format(
     Streamer.stats.lastTickMs, Streamer.stats.maxTickMs, Streamer.stats.queuePeak))
 print(('%d tests OK, %d échec(s)'):format(passed, failed))

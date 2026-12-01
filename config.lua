@@ -101,6 +101,14 @@ return {
         autoPersistOwned  = true,
         snapshotTimeout   = 2500,  -- attente d'un snapshot demandé à un client
         restoreEngineState = false, -- rallumer le moteur au respawn s'il tournait
+
+        -- Write-behind : les changements sont regroupés et écrits toutes les N secondes
+        -- (+ flush complet à l'arrêt de la ressource et aux arrêts/restarts txAdmin).
+        flushInterval = 30, -- s
+
+        -- Déclencheurs côté client
+        engineCheckInterval = 1000, -- vérif « moteur coupé », UNIQUEMENT en conduisant un véhicule persistant
+        damageDebounce      = 2500, -- regroupe les dégâts successifs en un seul snapshot
     },
 
     Cache = {

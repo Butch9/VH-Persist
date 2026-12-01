@@ -128,13 +128,15 @@ function Persist.register(entity, opts)
     return res, info2
 end
 
---- Retire la persistance. opts = { deleteEntity = bool }
+--- Retire la persistance. opts = { deleteEntity = bool, skipDb = bool (suppression SQL faite par l'appelant, en lot) }
 function Persist.unregister(id, reason, opts)
     local rec = Store.get(id)
     if not rec then return false end
     local entity = rec.entity
     Store.remove(id)
-    DB.transaction({ { query = DB.Q.delete, values = { id } } })
+    if not (opts and opts.skipDb) then
+        DB.transaction({ { query = DB.Q.delete, values = { id } } })
+    end
 
     if entity and DoesEntityExist(entity) then
         if opts and opts.deleteEntity then

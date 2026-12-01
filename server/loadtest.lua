@@ -25,9 +25,12 @@ local function clear(src)
     for id, rec in pairs(Store.records) do
         if U.hasFlag(rec.flags, F.TEST) then ids[#ids + 1] = id end
     end
+    local queries = {}
     for i = 1, #ids do
-        Persist.unregister(ids[i], 'loadtest', { deleteEntity = true })
+        Persist.unregister(ids[i], 'loadtest', { deleteEntity = true, skipDb = true })
+        queries[#queries + 1] = { query = DB.Q.delete, values = { ids[i] } }
     end
+    DB.transaction(queries)
     notify(src, L('loadtest_cleared', #ids), 'success')
     Bridge.logs.log(src, 'staff:loadtest', ('%d véhicules de test supprimés'):format(#ids))
 end

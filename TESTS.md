@@ -86,3 +86,34 @@ hystérésis, anti-dupe) — 24 tests doivent passer.
 
 ### 3.6 Nettoyage
 - ▶ `/ploadtest clear` → ✔ « N véhicules de test supprimés », plus aucune entité, lignes supprimées en base.
+
+---
+
+## Phase 4 — Sauvegarde optimisée (write-behind)
+
+Hors jeu : la simulation couvre flush par lots, delta, reprise après échec, véhicule poussé, snapshot refusé (36 tests).
+
+### 4.1 Déclencheurs
+Avec `Debug = true`, chaque snapshot affiche `snapshot <id> (<raison>) de <joueur> : bits=N`.
+- ▶ Conduire un véhicule persistant, couper le moteur (touche moteur de votre serveur) sans descendre.
+  ✔ `snapshot … (engine)`.
+- ▶ Descendre du véhicule → ✔ `snapshot … (exit)`.
+- ▶ Percuter un mur (plusieurs chocs rapides) → ✔ **un seul** `snapshot … (damage)` ~2,5 s après le dernier choc.
+- ▶ Pousser le véhicule à pied (ou le remorquer) puis le laisser → ✔ `snapshot … (request)` quand il s'immobilise.
+- ▶ Redescendre sans rien changer → ✔ `bits=1` (seulement les métadonnées, pas les props : delta).
+
+### 4.2 Flush par lots
+- ▶ Modifier plusieurs véhicules en < 30 s.
+- ✔ Une seule ligne `flush : N véhicule(s), M requête(s) en X ms` toutes les 30 s (pas une écriture par changement).
+- ▶ Pendant ce temps, `SELECT updated_at FROM persist_vehicles` → ✔ mis à jour seulement au flush.
+
+### 4.3 Arrêts
+- ▶ Garer un véhicule, attendre < 30 s, `stop qbx_persistence`.
+  ✔ Console : `arrêt : N lot(s) de sauvegarde envoyé(s)` ; position correcte après `start qbx_persistence`.
+- ▶ Programmer un restart txAdmin dans 2 min. ✔ À T-60 s : `restart planifié dans 60 s : sauvegarde complète`.
+  Après le restart : tous les véhicules à leur place, avec leurs dernières modifs.
+- ▶ Arrêt du serveur depuis txAdmin → ✔ `arrêt du serveur : sauvegarde`.
+
+### 4.4 Résilience
+- ▶ Couper MariaDB 1 min pendant que des véhicules changent, puis la relancer.
+  ✔ Console : `flush : échec d'une transaction…` puis, au flush suivant, écriture réussie (aucune perte).

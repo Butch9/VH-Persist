@@ -1,6 +1,11 @@
 --[[
     Saver : réception des snapshots, calcul du delta, écriture en base.
-    Phase 2 : écriture immédiate de chaque changement.
+
+    Write-behind : un changement ne fait que poser des bits « dirty » sur le
+    record (META = métadonnées, PROPS = props JSON, DEFORM = déformation).
+    Un flush périodique regroupe tous les records sales dans des transactions.
+    Delta : les props sont sérialisées en JSON canonique et comparées par hash ;
+    un snapshot identique ne marque rien.
 ]]
 local config = require 'config'
 local U = require 'shared.utils'
@@ -11,7 +16,14 @@ local Security = require 'server.security'
 
 local F, D = Store.F, Store.D
 
-local Saver = {}
+local Saver = {
+    dirtySet = {},  -- id -> true
+    dirtyCount = 0,
+    stats = { flushes = 0, lastFlushMs = 0, lastFlushRecords = 0, lastFlushQueries = 0, failures = 0, snapshots = 0, unchanged = 0 },
+}
+
+-- Nombre max de records par transaction (évite les transactions géantes)
+local BATCH_RECORDS = 200
 
 -------------------------------------------------------------------------------
 -- Écriture
@@ -38,24 +50,115 @@ function Saver.buildQueries(rec, bits, out)
     end
 end
 
+function Saver.markDirty(rec, bits)
+    if rec.removed then return end
+    rec.dirty = rec.dirty | bits
+    if not Saver.dirtySet[rec.id] then
+        Saver.dirtySet[rec.id] = true
+        Saver.dirtyCount = Saver.dirtyCount + 1
+    end
+end
+
+local function clearDirtyEntry(id)
+    if Saver.dirtySet[id] then
+        Saver.dirtySet[id] = nil
+        Saver.dirtyCount = Saver.dirtyCount - 1
+    end
+end
+
+--- Écrit immédiatement un record (ForceSave). Bloquant.
 function Saver.flushRecord(rec)
     local bits = rec.dirty
     if bits == 0 or rec.removed then return true end
     rec.dirty = 0
+    clearDirtyEntry(rec.id)
     local queries = {}
     Saver.buildQueries(rec, bits, queries)
     local ok = DB.transaction(queries)
     if not ok then
-        rec.dirty = rec.dirty | bits
+        Saver.markDirty(rec, bits)
         U.warn('échec d\'écriture du véhicule %s', rec.id)
     end
     return ok
 end
 
-function Saver.markDirty(rec, bits)
-    if rec.removed then return end
-    rec.dirty = rec.dirty | bits
-    Saver.flushRecord(rec)
+--- Construit les lots de requêtes à partir des records sales et vide le set.
+--- Renvoie { { queries = {...}, recs = { {rec, bits}, ... } }, ... }
+local function collectBatches()
+    local batches, current = {}, nil
+    for id in pairs(Saver.dirtySet) do
+        local rec = Store.records[id]
+        if rec and not rec.removed and rec.dirty ~= 0 then
+            if not current or #current.recs >= BATCH_RECORDS then
+                current = { queries = {}, recs = {} }
+                batches[#batches + 1] = current
+            end
+            local bits = rec.dirty
+            rec.dirty = 0
+            Saver.buildQueries(rec, bits, current.queries)
+            current.recs[#current.recs + 1] = { rec, bits }
+        end
+    end
+    Saver.dirtySet = {}
+    Saver.dirtyCount = 0
+    return batches
+end
+
+local flushing = false
+
+--- Flush par lots (bloquant). En cas d'échec, les bits sont restaurés.
+function Saver.flush()
+    if flushing then return false end
+    if Saver.dirtyCount == 0 then return true end
+    flushing = true
+    local t0 = U.nowMs()
+    local batches = collectBatches()
+    local records, queries, allOk = 0, 0, true
+
+    for i = 1, #batches do
+        local batch = batches[i]
+        local ok = DB.transaction(batch.queries)
+        if ok then
+            records = records + #batch.recs
+            queries = queries + #batch.queries
+        else
+            allOk = false
+            Saver.stats.failures = Saver.stats.failures + 1
+            for j = 1, #batch.recs do
+                local rec, bits = batch.recs[j][1], batch.recs[j][2]
+                Saver.markDirty(rec, bits)
+            end
+            U.warn('flush : échec d\'une transaction de %d requêtes (nouvel essai au prochain flush)', #batch.queries)
+        end
+    end
+
+    local st = Saver.stats
+    st.flushes = st.flushes + 1
+    st.lastFlushMs = U.nowMs() - t0
+    st.lastFlushRecords, st.lastFlushQueries = records, queries
+    flushing = false
+    if records > 0 then U.debug('flush : %d véhicule(s), %d requête(s) en %.1f ms', records, queries, st.lastFlushMs) end
+    return allOk
+end
+
+--- Flush non bloquant (arrêt de la ressource : on ne peut plus attendre).
+function Saver.flushAsync()
+    local batches = collectBatches()
+    for i = 1, #batches do DB.transactionAsync(batches[i].queries) end
+    return #batches
+end
+
+function Saver.start()
+    CreateThread(function()
+        while true do
+            Wait(config.Save.flushInterval * 1000)
+            local ok, err = pcall(Saver.flush)
+            if not ok then
+                flushing = false
+                U.warn('flush : %s', tostring(err))
+            end
+        end
+    end)
 end
 
 -------------------------------------------------------------------------------
@@ -124,6 +227,7 @@ function Saver.ingest(src, rec, entity, reason, payload)
     local heavy = ensureHeavy(rec)
     if rec.removed then return false, 'removed' end
 
+    Saver.stats.snapshots = Saver.stats.snapshots + 1
     if hash ~= rec.propsHash then
         rec.propsHash = hash
         heavy.props = json
@@ -144,7 +248,7 @@ function Saver.ingest(src, rec, entity, reason, payload)
         bits = bits | D.META
     end
 
-    if bits ~= 0 then Saver.markDirty(rec, bits) end
+    if bits ~= 0 then Saver.markDirty(rec, bits) else Saver.stats.unchanged = Saver.stats.unchanged + 1 end
     U.debug('snapshot %s (%s) de %s : bits=%d', rec.id, reason, src, bits)
     return true
 end

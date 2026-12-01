@@ -34,7 +34,7 @@ read_globals = {
     'NetToVeh', 'VehToNet', 'NetworkDoesNetworkIdExist', 'NetworkGetEntityIsNetworked',
     'HasCollisionLoadedAroundEntity', 'RequestCollisionAtCoord', 'GetIsVehicleEngineRunning',
     'SetVehicleEngineOn', 'SetVehicleFuelLevel', 'GetVehicleFuelLevel', 'SetEntityInvincible',
-    'SetVehicleCanBeVisiblyDamaged',
+    'SetVehicleCanBeVisiblyDamaged', 'IsEntityDead', 'GetEntitySubmergedLevel',
 }
 
 files['fxmanifest.lua'] = {
