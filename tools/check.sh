@@ -46,7 +46,8 @@ client = [f for f in src if f.startswith('client/') or f.endswith('client.lua')]
 s_reg = scan(r"RegisterNetEvent\('(qbx_persistence:server:[\w:]+)'", server)
 c_reg = scan(r"RegisterNetEvent\('(qbx_persistence:client:[\w:]+)'", client)
 c_emit = scan(r"TriggerServerEvent\('(qbx_persistence:[\w:]+)'", client)
-s_emit = scan(r"TriggerClientEvent\('(qbx_persistence:[\w:]+)'", server)
+# émis par le serveur : tout littéral 'qbx_persistence:client:...' (TriggerClientEvent direct ou via un helper)
+s_emit = scan(r"'(qbx_persistence:client:[\w:]+)'", server)
 s_cb = scan(r"(?:lib\.callback\.register|staffCallback)\('(qbx_persistence:[\w:]+)'", server)
 c_cb = scan(r"lib\.callback\.await\('(qbx_persistence:[\w:]+)'", client)
 ok = True
@@ -62,8 +63,23 @@ PY
 echo "== tests unitaires"
 lua5.4 tools/test_pure.lua || fail=1
 echo "== simulation serveur"
-lua5.4 tools/sim_test.lua 2>&1 | tail -2 || fail=1
-lua5.4 tools/sim_test.lua >/dev/null 2>&1 || fail=1
+out=$(lua5.4 tools/sim_test.lua 2>&1) || fail=1
+echo "$out" | tail -2
+echo "== simulation client"
+out=$(lua5.4 tools/client_test.lua 2>&1) || fail=1
+echo "$out" | tail -1
+echo "== fuzz (5 graines)"
+for seed in 1 2 3 42 20261201; do
+    out=$(lua5.4 tools/fuzz_test.lua $seed 2>&1) || { fail=1; echo "$out"; }
+done
+echo "$out" | tail -1
+echo "== SQL (MariaDB réelle)"
+if command -v mariadb >/dev/null 2>&1 && mariadb -e 'SELECT 1' >/dev/null 2>&1; then
+    out=$(lua5.4 tools/db_test.lua 2>&1) || fail=1
+    echo "$out" | tail -1
+else
+    echo "ignoré : aucun serveur MariaDB local accessible"
+fi
 
 if [ $fail -eq 0 ]; then echo "OK"; else echo "ÉCHEC"; fi
 exit $fail

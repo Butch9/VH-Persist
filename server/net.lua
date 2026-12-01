@@ -54,9 +54,10 @@ RegisterNetEvent('qbx_persistence:server:snapshot', function(netId, reason, payl
     end
     local entity, rec = Security.resolve(netId)
     if not rec then return end
-    if rec.spawnState ~= 'live' or not rec.applied then return end -- jamais avant application des props
+    -- jamais avant application des props ; 'despawning' = dernier snapshot demandé avant suppression
+    if not rec.applied or (rec.spawnState ~= 'live' and rec.spawnState ~= 'despawning') then return end
 
-    local allowed, why = Security.canReport(src, entity)
+    local allowed, why = Security.canReport(src, entity, reason == 'request')
     if not allowed then
         U.debug('snapshot refusé (%s) de %s pour %s', why, src, rec.id)
         if math.type(reqId) == 'integer' then Saver.resolveRequest(src, reqId, rec.id, false) end

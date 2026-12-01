@@ -91,15 +91,25 @@ function Security.resolve(netId)
     return entity, rec
 end
 
+-- Portée max d'une réponse à une demande du serveur : le propriétaire réseau d'un véhicule
+-- qui despawn est par définition loin (> despawnRadius), mais dans la portée OneSync (~424 m).
+local REQUEST_MAX_DISTANCE = 450.0
+
 --- Le joueur est-il propriétaire réseau ou conducteur de l'entité, et assez proche ?
-function Security.canReport(src, entity)
+--- serverRequested = réponse à une demande du serveur : propriétaire réseau obligatoire, portée élargie.
+function Security.canReport(src, entity, serverRequested)
     local ped = GetPlayerPed(src)
     if not ped or ped == 0 then return false, 'no_ped' end
     local isOwner = NetworkGetEntityOwner(entity) == src
     local isDriver = GetPedInVehicleSeat(entity, -1) == ped
-    if not isOwner and not isDriver then return false, 'not_owner' end
+    if serverRequested then
+        if not isOwner then return false, 'not_owner' end
+    elseif not isOwner and not isDriver then
+        return false, 'not_owner'
+    end
+    local maxDist = serverRequested and REQUEST_MAX_DISTANCE or config.Security.maxReportDistance
     local dist = #(GetEntityCoords(ped) - GetEntityCoords(entity))
-    if dist > config.Security.maxReportDistance then return false, 'too_far' end
+    if dist > maxDist then return false, 'too_far' end
     return true
 end
 
@@ -247,7 +257,12 @@ function Security.sanitizeProps(props)
         count = count + 1
         if count > 200 then return nil, 'too_many_keys' end
         if type(k) ~= 'string' or #k > 40 then return nil, 'key' end
-        if k == 'model' or k == 'plate' then
+        if k == 'model' then
+            -- comparé ensuite au record par l'appelant ; ici : entier 32 bits seulement
+            if type(v) ~= 'number' or not math.tointeger(v) then return nil, 'invalid:model' end
+            out[k] = math.tointeger(v)
+        elseif k == 'plate' then
+            if type(v) ~= 'string' or #v > 16 then return nil, 'invalid:plate' end
             out[k] = v
         else
             local validator = schema[k]

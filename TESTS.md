@@ -292,3 +292,19 @@ Au démarrage, la console affiche `exclusions actives : N bucket(s), N plage(s),
 ### E.4 Pas d'effet de bord
 - ▶ Hélicoptère persistant en vol à l'altitude maximale habituelle → ✔ toujours persistant (sinon remonter `minZ` ou lui associer un bucket).
 - ▶ Véhicules persistants dans le bucket 0 hors zones → ✔ comportement inchangé.
+
+---
+
+## Vérification complète hors jeu (2026-12-01)
+
+`./tools/check.sh` → OK : 17 unitaires, 93 scénarios serveur, 49 tests client, fuzz sur 5 graines, 45 tests SQL sur MariaDB 10.11.
+
+Corrections issues de cette vérification (à re-tester en jeu en priorité) :
+- **Snapshot de despawn** : le dernier état demandé au propriétaire réseau avant la suppression était refusé
+  (véhicule déjà « en cours de despawn » et propriétaire forcément à plus de 60 m). Il est maintenant accepté
+  pour une demande du serveur (propriétaire réseau obligatoire, portée 450 m).
+  ▶ S'éloigner d'un véhicule après l'avoir modifié **sans en descendre la dernière fois** (ex. dégâts puis passager qui le quitte),
+  ✔ en debug : `snapshot … (request)` au moment du despawn, état complet retrouvé au respawn.
+- **Retrait de persistance** (`/unpersist`, panneau, exclusion) : le véhicule est dégelé.
+  ▶ `/pspawn` gelé + persistant, puis « Retirer la persistance » → ✔ le véhicule peut de nouveau bouger.
+- **Assainissement** : `plate` et `model` sont aussi validés (types et tailles).

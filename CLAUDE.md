@@ -1,0 +1,19 @@
+# Consignes pour Claude (dépôt qbx_persistence)
+
+## Git
+- Le propriétaire du dépôt a autorisé le **push direct sur `main`** pour toute la suite (décision du 2026-12-01).
+  Plus besoin de pull request, sauf demande explicite.
+- Messages de commit en français, clairs, un commit par changement cohérent.
+
+## Tests obligatoires avant chaque push
+- `./tools/check.sh` doit afficher **OK** : syntaxe, luacheck, locales, events, tests unitaires,
+  simulation serveur, simulation client, fuzz, SQL réel (si MariaDB local).
+- Tout nouveau comportement doit être couvert par un test dans `tools/` (scénario serveur ou client, fuzz ou SQL),
+  et sa checklist en jeu ajoutée à `TESTS.md`.
+- Mettre à jour `README.md` (config, choix et hypothèses, checklist d'intégration) quand le comportement change.
+
+## Contraintes du projet
+- Ressource privée, Qbox (qbx_core), ox_lib, oxmysql, Lua 5.4. Aucune autre dépendance sans accord.
+- Ne jamais modifier les ressources externes : passer par un adaptateur `bridge/<catégorie>/<nom>/`.
+- Aucun natif inventé : en cas de doute, `-- À VÉRIFIER` + entrée dans la checklist d'intégration du README.
+- Le propriétaire travaille depuis son téléphone : réponses courtes et structurées, détails dans les fichiers.

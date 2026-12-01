@@ -317,12 +317,21 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 ## 13. Développement
 
 ```bash
-./tools/check.sh   # syntaxe Lua 5.4 (luac), luacheck, locales FR/EN, cohérence events/callbacks,
-                   # tests unitaires (tools/test_pure.lua) et simulation serveur (tools/sim_test.lua)
+./tools/check.sh   # à lancer avant chaque commit : tout doit afficher OK
 ```
-- `tools/sim/runtime.lua` simule le runtime FiveM côté serveur : threads, temps virtuel, entités, propriétaire réseau = joueur le plus proche, statebags, oxmysql, ox_lib. Ce n'est **pas** une émulation de GTA/OneSync : il exerce la logique (streaming, file, plafonds, hystérésis, anti-dupe, write-behind, sécurité, politiques, exclusions, exports). 92 scénarios.
-- `.luacheckrc` liste chaque natif utilisé, après relecture. Un natif nouveau ou mal orthographié déclenche un avertissement.
-- Le code client (rendu, menus, natifs GTA) n'est pas simulé. Il est couvert par [`TESTS.md`](TESTS.md).
+
+| Étape | Fichier | Ce qui est vérifié |
+|---|---|---|
+| Syntaxe | `luac5.4 -p` | tous les fichiers Lua |
+| Lint | `luacheck` + `.luacheckrc` | variables, portée ; chaque natif utilisé est listé après relecture, un natif inconnu ou mal orthographié déclenche un avertissement |
+| Cohérence | `tools/check.sh` | locales FR/EN identiques et complètes, events/callbacks émis ↔ enregistrés |
+| Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, index spatial, LRU (17 tests) |
+| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, sécurité, politiques, exclusions, exports (93 scénarios) |
+| Client simulé | `tools/client_test.lua` | application des props, position (sous la map / eau / pont), déformation (format compatible avec le validateur serveur, réapplication), snapshots (sortie, moteur, dégâts, demande), menus, overlay, aucun thread au repos (49 tests) |
+| Fuzz | `tools/fuzz_test.lua [graine]` | JSON canonique (aller-retour, ordre des clés), assainissement des props et de la déformation sur des milliers d'entrées aléatoires et hostiles (5 graines) |
+| SQL réel | `tools/db_test.lua` | requêtes réelles contre MariaDB : installation idempotente, index, lots, rollback, adaptateur garage sur le schéma `player_vehicles` de qbx_vehicles, clé étrangère optionnelle, injection (45 tests). Ignoré si aucun MariaDB local ; utilise une base dont le nom contient `test` |
+
+- `tools/sim/runtime.lua` simule le runtime FiveM (threads, temps virtuel, entités, propriétaire réseau = joueur le plus proche, statebags, oxmysql, ox_lib). Ce n'est **pas** une émulation de GTA/OneSync : il vérifie la logique. Le rendu, la physique et les vrais natifs restent couverts par [`TESTS.md`](TESTS.md).
 
 ---
 

@@ -250,10 +250,7 @@ function GetHashKey(s)
 end
 joaat = GetHashKey
 
-json = {
-    encode = function() return '{}' end,
-    decode = function() error('json.decode non simulé') end,
-}
+json = require 'tools.sim.json'
 
 R.myExports = {}
 exports = setmetatable({}, {

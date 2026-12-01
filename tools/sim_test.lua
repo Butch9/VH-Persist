@@ -157,6 +157,13 @@ R.advance(5000)
 check('hystérésis : pas de despawn entre spawn et despawn radius', probe.spawnState == 'live', probe.spawnState)
 
 -- 3. Départ du joueur : tout disparaît, positions sauvegardées
+local SaverEarly = require 'server.saver'
+local snapsBeforeDespawn = SaverEarly.stats.snapshots
+-- le propriétaire réseau simulé (joueur le plus proche dans 424 m) reste joignable pendant le despawn
+R.movePlayer(1, 380.0, 120.0)
+R.advance(10000)
+check('despawn : snapshot final reçu du propriétaire', SaverEarly.stats.snapshots > snapsBeforeDespawn,
+    SaverEarly.stats.snapshots - snapsBeforeDespawn)
 R.movePlayer(1, 5000.0, 5000.0)
 R.advance(10000)
 check('despawn par éloignement', Store.liveCount == 0 and vehicleEntities() == 0, Store.liveCount)

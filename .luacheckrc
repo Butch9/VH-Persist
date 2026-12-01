@@ -52,4 +52,4 @@ files['fxmanifest.lua'] = {
 }
 
 -- Outils de test : le runtime simulé définit volontairement des globales FiveM.
-files['tools/**/*.lua'] = { ignore = { '1' } }
+files['tools/**/*.lua'] = { ignore = { '1', '2', '3' } }

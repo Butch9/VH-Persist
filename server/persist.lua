@@ -155,6 +155,8 @@ function Persist.unregister(id, reason, opts)
             state:set('qbxp:ready', nil, true)
             state:set('qbxp:inv', nil, true)
             Spawner.unprotect(entity)
+            -- redevient un véhicule normal : pas de gel résiduel (spawn en cours ou flag staff)
+            FreezeEntityPosition(entity, false)
         end
     end
     U.debug('persistance retirée : %s (%s)', id, tostring(reason))
