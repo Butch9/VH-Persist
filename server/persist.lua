@@ -2,6 +2,7 @@
     Persist : rendre un véhicule persistant / retirer la persistance,
     et gestion des suppressions d'entités faites par d'autres ressources.
 ]]
+local config = require 'config'
 local U = require 'shared.utils'
 local Store = require 'server.store'
 local DB = require 'server.db'
@@ -174,7 +175,11 @@ function Persist.onExternalRemoval(rec)
             end
             rec.citizenid = citizenid or rec.citizenid
         end
-        -- Toujours « sorti » : supprimé par un script tiers → il réapparaîtra
+        -- Toujours « sorti » : supprimé par un script tiers
+        if config.Policies.externalDelete == 'drop' then
+            Persist.unregister(rec.id, 'external-delete')
+            return
+        end
         rec.spawnState = 'data'
         Store.touch(rec)
         U.debug('véhicule %s supprimé hors ressource : réapparition prévue', rec.id)

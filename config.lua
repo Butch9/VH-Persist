@@ -136,6 +136,34 @@ return {
         maxChars = 4096,        -- taille max acceptée par le serveur
     },
 
+    ---------------------------------------------------------------------------
+    -- Gestion du monde
+    -- Actions possibles :
+    --   'impound'   fourrière (player_vehicles.state = fourrière + frais), entité retirée
+    --   'insurance' assurance : retour au dernier garage (state = rangé), entité retirée
+    --   'keep'      le véhicule reste en place (épave / dans l'eau)
+    --   'delete'    retire seulement la persistance et l'entité (player_vehicles inchangé :
+    --               le véhicule reste « sorti » pour qbx_garages)
+    -- Pour un véhicule staff (sans propriétaire), impound/insurance = suppression.
+    ---------------------------------------------------------------------------
+    Policies = {
+        destroyed  = 'impound',
+        water      = 'impound',
+        waterLevel = 0.75, -- niveau d'immersion (0–1) à partir duquel le véhicule est « dans l'eau »
+        delay      = 30,   -- s avant d'appliquer la politique (laisse le temps de réparer / sortir de l'eau)
+        impoundPrice = 500,
+
+        -- Abandon : sans interaction (conducteur) depuis N jours → action. 0 = désactivé.
+        abandonDays          = 7,
+        abandonAction        = 'impound',
+        abandonStaff         = false, -- appliquer aussi aux véhicules staff
+        abandonCheckInterval = 3600,  -- s entre deux vérifications
+
+        -- Entité supprimée par une autre ressource (/dv, nettoyage) alors que le véhicule
+        -- est toujours « sorti » : 'respawn' (réapparaît) ou 'drop' (perd la persistance)
+        externalDelete = 'respawn',
+    },
+
     Cache = {
         heavyMax = 512, -- nb max de jeux de props/déformation gardés en RAM (LRU)
     },
@@ -177,9 +205,24 @@ return {
     },
 
     Commands = {
+        -- joueurs
+        myVehicles = 'mesvehicules',
+        myVehiclesKey = '',      -- touche par défaut (ex. 'F7'), '' = aucune ; modifiable par le joueur
+        -- staff
         persist   = 'persist',
         unpersist = 'unpersist',
+        spawn     = 'pspawn',    -- dialogue de spawn (modèle, persistant, verrouillé, gelé, invincible)
+        admin     = 'padmin',    -- panneau : véhicules du chunk, TP, suppression, fourrière, gel
+        debug     = 'pdebug',    -- overlay : chunks + véhicules persistés et leur état
+        profile   = 'pprofile',  -- statistiques de performance
         loadtest  = 'ploadtest', -- /ploadtest <n> | /ploadtest clear
+    },
+
+    Admin = {
+        listMax = 200,          -- véhicules max listés dans le panneau
+        debugRadius = 250.0,    -- rayon des données envoyées à l'overlay
+        debugInterval = 2000,   -- rafraîchissement de l'overlay
+        debugDrawDistance = 120.0,
     },
 
     ---------------------------------------------------------------------------

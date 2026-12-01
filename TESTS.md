@@ -177,3 +177,61 @@ Les tests ci-dessous demandent un **compte de test** et un outil d'exécution Lu
 - ▶ En admin : chaque commande → ✔ ligne de log `staff:*` (console + `lib.logger` + webhook si configuré).
 - ▶ Webhook : `set qbx_persistence_webhook "https://discord.com/api/webhooks/..."` dans server.cfg, restart
   ✔ messages regroupés (≤ 1 envoi / 2 s) dans le salon Discord.
+
+---
+
+## Phase 7 — UX, staff, politiques
+
+Hors jeu : exports, menu joueur, panneau staff (permissions, actions), spawn staff, politique « détruit »
+(confirmée par l'état serveur), abandon — 77 tests de simulation.
+
+### 7.1 Joueur : « Mes véhicules »
+- ▶ Garer 2 véhicules perso à des endroits différents, `/mesvehicules`.
+- ✔ Menu ox_lib : nom du modèle, plaque, état (« En jeu » / « Stationné (hors de portée) »), distance.
+- ▶ Cliquer sur un véhicule → ✔ point GPS placé, notification.
+- ▶ Optionnel : `Commands.myVehiclesKey = 'F7'` → ✔ la touche ouvre le menu (modifiable dans Paramètres > Raccourcis).
+
+### 7.2 Notifications
+- ▶ Faire exploser un véhicule persistant (propriétaire connecté).
+- ✔ ~30 s plus tard : notification « Votre véhicule … envoyé en fourrière (détruit) », entité retirée,
+  `player_vehicles.state = 2`, `garage = impoundlot`, `depotprice = 500`.
+- ▶ Le réparer avant les 30 s → ✔ rien ne se passe.
+- ▶ Pousser un véhicule dans l'eau (immersion > 75 %) → ✔ même chose avec « tombé à l'eau ».
+- ▶ Tester `Policies.destroyed = 'insurance'` → ✔ retour au garage (`state = 1`), notification « assurance ».
+
+### 7.3 Respawn : position sûre
+- ▶ En base, modifier `z` d'un véhicule « en données » à -50 (sous la map), revenir à proximité.
+- ✔ Il réapparaît sur la route la plus proche (debug : `position corrigée (sous la map)`), position corrigée en base.
+- ▶ Même chose avec une position dans l'océan → ✔ replacé sur la route la plus proche.
+- ▶ Véhicule garé sur un pont / parking à étages → ✔ reste à son étage (pas de correction).
+
+### 7.4 Staff : `/pspawn`
+- ▶ `/pspawn` → dialogue (modèle, type, persistant, verrouillé, gelé, invincible).
+- ▶ `sultan`, persistant + verrouillé → ✔ spawn à 5 m devant, notification avec l'id, porte verrouillée, log `staff:spawn`.
+- ▶ `buzzard` (type automatique) → ✔ hélicoptère correct.
+- ▶ `nimporte_quoi` → ✔ « Modèle inconnu ».
+- ▶ Invincible : tirer dessus → ✔ aucun dégât (À VÉRIFIER après changement de propriétaire réseau : un 2e joueur s'approche seul).
+
+### 7.5 Staff : `/padmin`
+- ▶ `/padmin` → ✔ liste des véhicules du chunk, triés par distance, état et flags.
+- ▶ « Afficher les 9 chunks autour » → ✔ liste élargie.
+- ▶ Sur un véhicule : TP, GPS, Geler (✔ ne bouge plus même percuté), Dégeler, Verrouiller, Fourrière (confirmation), Retirer la persistance, Supprimer (confirmation).
+- ✔ Chaque action → log `staff:<action>`.
+
+### 7.6 Staff : `/pdebug`
+- ▶ `/pdebug` → ✔ bordures bleues du chunk courant, HUD (chunk, bucket, totaux, file, à sauver),
+  étiquettes au-dessus des véhicules : `#id PLAQUE [live|data|queued…]` colorées.
+- ▶ `resmon` overlay actif : coût client attendu ~0,1–0,3 ms (boucle de dessin) ; `/pdebug` à nouveau → ✔ retour ≈ 0,00 ms.
+
+### 7.7 Abandon
+- ▶ En base : `UPDATE persist_vehicles SET last_interaction = UNIX_TIMESTAMP() - 8*86400 WHERE id = <id>` (véhicule hors de portée), `restart qbx_persistence`.
+- ✔ ~60 s après le démarrage : `abandon : 1 véhicule(s) traité(s)`, véhicule en fourrière, propriétaire notifié s'il est connecté.
+
+### 7.8 Exports (depuis une autre ressource de test)
+```lua
+local veh = GetVehiclePedIsIn(GetPlayerPed(src), false)
+print(exports.qbx_persistence:IsPersistent(veh))              -- true, id
+print(json.encode(exports.qbx_persistence:GetPersistentVehicles('<citizenid>')))
+print(exports.qbx_persistence:ForceSave(id))                  -- true (dans un thread)
+print(exports.qbx_persistence:SetPersistent(veh, false))      -- true, id
+```

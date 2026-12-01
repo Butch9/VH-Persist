@@ -374,6 +374,100 @@ local found = false
 for i = logsBefore + 1, #R.logs do if R.logs[i]:find('téléporté', 1, true) then found = true end end
 check('téléportation détectée et loguée', found)
 
+-- 16. Exports (on rejoint le véhicule téléporté au test précédent)
+R.movePlayer(1, someLive.x + 2.0, someLive.y)
+R.advance(10000)
+local ex = R.myExports
+local isP, pid = ex.IsPersistent(someLive.entity)
+check('export IsPersistent', isP == true and pid == someLive.id)
+check('export IsPersistent (non persistant)', ex.IsPersistent(123456) == false)
+local mine = ex.GetPersistentVehicles(someLive.citizenid)
+check('export GetPersistentVehicles', #mine == 1 and mine[1].plate == someLive.plate, #mine)
+local fsOk
+CreateThread(function() fsOk = ex.ForceSave(someLive.id) end)
+R.advance(3000)
+check('export ForceSave', fsOk == true)
+
+-- 17. Menu joueur
+R.exports.qbx_core = { GetPlayer = function(src) return { PlayerData = { citizenid = someLive.citizenid, source = src } } end,
+    GetPlayerByCitizenId = function(cid) return { PlayerData = { citizenid = cid, source = 1 } } end }
+local myList
+CreateThread(function() myList = R.callbacks['qbx_persistence:server:getMyVehicles'](1) end)
+R.advance(100)
+check('menu joueur : liste de ses véhicules', type(myList) == 'table' and #myList == 1 and myList[1].id == someLive.id)
+
+-- 18. Panneau staff
+local listRes
+CreateThread(function() listRes = R.callbacks['qbx_persistence:server:admin:list'](1, 0) end)
+R.advance(100)
+check('panneau : liste du chunk', type(listRes) == 'table' and listRes.total > 0 and #listRes.vehicles > 0)
+local frOk
+CreateThread(function() frOk = R.callbacks['qbx_persistence:server:admin:action'](1, someLive.id, 'freeze') end)
+R.advance(100)
+check('panneau : gel', frOk == true and (someLive.flags & Store.F.FROZEN) ~= 0 and R.entities[someLive.entity].frozen == true)
+CreateThread(function() R.callbacks['qbx_persistence:server:admin:action'](1, someLive.id, 'unfreeze') end)
+R.advance(100)
+check('panneau : dégel', (someLive.flags & Store.F.FROZEN) == 0 and R.entities[someLive.entity].frozen == false)
+local badAction
+CreateThread(function() badAction = R.callbacks['qbx_persistence:server:admin:action'](1, someLive.id, 'explode') end)
+R.advance(100)
+check('panneau : action inconnue refusée', badAction == false)
+-- non staff
+local oldAce = IsPlayerAceAllowed
+IsPlayerAceAllowed = function() return false end
+local denied
+CreateThread(function() denied = R.callbacks['qbx_persistence:server:admin:list'](1, 0) end)
+R.advance(100)
+check('panneau : refusé sans permission', denied == false)
+IsPlayerAceAllowed = oldAce
+
+-- 19. Spawn staff persistant
+local spOk, spNet, spId
+CreateThread(function()
+    spOk, spNet, spId = R.callbacks['qbx_persistence:server:admin:spawn'](1, { model = 'sultan', vtype = 'automobile', persistent = true, locked = true })
+end)
+R.advance(3000)
+check('spawn staff persistant', spOk == true and spId and Store.get(spId) ~= nil and (Store.get(spId).flags & Store.F.STAFF) ~= 0, spNet)
+local badSpawn
+CreateThread(function() badSpawn = R.callbacks['qbx_persistence:server:admin:spawn'](1, { model = "x'; DROP TABLE" }) end)
+R.advance(100)
+check('spawn staff : modèle invalide refusé', badSpawn == false)
+
+-- 20. Politique « détruit » : confirmée par l'état serveur
+local wreck
+for _, rec in pairs(Store.records) do if rec.spawnState == 'live' and rec.vehicleId and rec ~= someLive then wreck = rec break end end
+local we = R.entities[wreck.entity]
+R.movePlayer(1, wreck.x + 2.0, wreck.y)
+R.advance(3000)
+-- le client prétend « détruit » mais le serveur voit un moteur intact : ignoré
+R.clientSends(1, 'qbx_persistence:server:snapshot', we.netId, 'damage', { props = { plate = we.plate, model = we.model }, extra = { destroyed = true } })
+R.advance(config.Policies.delay * 1000 + 2000)
+check('détruit : non confirmé par le serveur → ignoré', Store.get(wreck.id) ~= nil)
+we.engine = -4000.0
+R.advance(3000)
+local notifBefore = 0
+for _, ev in ipairs(R.clientEvents) do if ev.name == 'ox_lib:notify' then notifBefore = notifBefore + 1 end end
+R.clientSends(1, 'qbx_persistence:server:snapshot', we.netId, 'damage', { props = { plate = we.plate, model = we.model, color1 = 3 }, extra = { destroyed = true } })
+R.advance(config.Policies.delay * 1000 + 2000)
+local notifAfter = 0
+for _, ev in ipairs(R.clientEvents) do if ev.name == 'ox_lib:notify' then notifAfter = notifAfter + 1 end end
+check('détruit : fourrière après le délai', Store.get(wreck.id) == nil)
+check('détruit : entité supprimée', R.entities[wreck.entity or -1] == nil)
+check('détruit : propriétaire notifié', notifAfter > notifBefore)
+
+-- 21. Abandon
+local Policies = require 'server.policies'
+local old
+for _, rec in pairs(Store.records) do if rec.spawnState == 'data' and rec.vehicleId then old = rec break end end
+old.lastInteraction = os.time() - 8 * 86400
+local recent
+for _, rec in pairs(Store.records) do if rec.spawnState == 'data' and rec.vehicleId and rec ~= old then recent = rec break end end
+local nAb
+CreateThread(function() nAb = Policies.checkAbandoned() end)
+R.advance(500)
+check('abandon : véhicule ancien envoyé en fourrière', Store.get(old.id) == nil and nAb >= 1, nAb)
+check('abandon : véhicule récent conservé', Store.get(recent.id) ~= nil)
+
 print(('Streamer : dernier tick %.3f ms, max %.3f ms, file max %d'):format(
     Streamer.stats.lastTickMs, Streamer.stats.maxTickMs, Streamer.stats.queuePeak))
 print(('%d tests OK, %d échec(s)'):format(passed, failed))

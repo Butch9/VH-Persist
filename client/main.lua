@@ -5,6 +5,8 @@
 local config = require 'config'
 local Snapshot = require 'client.snapshot'
 require 'client.apply'
+require 'client.menus'
+require 'client.debug'
 
 local driving = nil -- véhicule dont on est le conducteur
 

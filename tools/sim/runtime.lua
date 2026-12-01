@@ -225,6 +225,7 @@ end
 -- Divers runtime
 -------------------------------------------------------------------------------
 function IsDuplicityVersion() return true end
+function GetInvokingResource() return 'sim' end
 function GetCurrentResourceName() return 'qbx_persistence' end
 function GetConvar(_, default) return default end
 function LoadResourceFile(_, path)
@@ -254,7 +255,9 @@ json = {
     decode = function() error('json.decode non simulé') end,
 }
 
+R.myExports = {}
 exports = setmetatable({}, {
+    __call = function(_, name, fn) R.myExports[name] = fn end,
     __index = function(_, res)
         return setmetatable({}, { __index = function(_, fn)
             return function(_, ...)

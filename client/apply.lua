@@ -35,9 +35,46 @@ local function waitCollision(vehicle)
     end
 end
 
---- Vérifie la position et renvoie une correction { x, y, z, h } si nécessaire.
+--- Cherche une position sûre (nœud routier le plus proche).
+local function safeNode(x, y, z)
+    local found, pos, heading = GetClosestVehicleNodeWithHeading(x, y, z, 1, 3.0, 0)
+    if found and pos then return pos, heading end
+    return nil
+end
+
+--- Vérifie la position (sol, eau, sous la map) et renvoie une correction
+--- { x, y, z, h } si le véhicule a dû être déplacé, sinon nil.
 function Apply.validatePosition(vehicle)
     waitCollision(vehicle)
+    local c = GetEntityCoords(vehicle)
+
+    -- Sous la map : un sol existe au-dessus du véhicule
+    local underMap = false
+    local foundHere, groundHere = GetGroundZFor_3dCoord(c.x, c.y, c.z + 2.0, false)
+    if not foundHere then
+        local foundAbove, groundAbove = GetGroundZFor_3dCoord(c.x, c.y, c.z + 100.0, false)
+        underMap = foundAbove and groundAbove > c.z + 2.0
+    elseif groundHere < c.z - 50.0 then
+        underMap = false -- pont / étage : on fait confiance à la position sauvegardée
+    end
+
+    -- Dans l'eau : surface d'eau au-dessus du véhicule
+    local hasWater, waterZ = GetWaterHeight(c.x, c.y, c.z)
+    local inWater = hasWater and waterZ > c.z + 0.5
+
+    if underMap or inWater then
+        local pos, heading = safeNode(c.x, c.y, c.z)
+        if pos then
+            SetEntityCoords(vehicle, pos.x, pos.y, pos.z + 0.5, false, false, false, false)
+            SetEntityHeading(vehicle, heading)
+            SetVehicleOnGroundProperly(vehicle)
+            local n = GetEntityCoords(vehicle)
+            U.debug('position corrigée (%s) -> %.1f %.1f %.1f', underMap and 'sous la map' or 'eau', n.x, n.y, n.z)
+            return { x = n.x, y = n.y, z = n.z, h = GetEntityHeading(vehicle) }
+        end
+    elseif foundHere and math.abs(c.z - groundHere) < 3.0 then
+        SetVehicleOnGroundProperly(vehicle)
+    end
     return nil
 end
 

@@ -13,6 +13,9 @@ require 'server.persist'
 require 'server.net'
 require 'server.commands'
 require 'server.loadtest'
+require 'server.player'
+require 'server.admin'
+local Policies = require 'server.policies'
 
 local RESOURCE = GetCurrentResourceName()
 if RESOURCE ~= 'qbx_persistence' then
@@ -68,6 +71,11 @@ local function boot()
             if rec.cx ~= row.chunk_x or rec.cy ~= row.chunk_y then
                 Saver.markDirty(rec, Store.D.META)
             end
+            -- date d'interaction inconnue : on part d'aujourd'hui (évite une fourrière immédiate)
+            if rec.lastInteraction <= 0 then
+                rec.lastInteraction = os.time()
+                Saver.markDirty(rec, Store.D.META)
+            end
         end
     end
 
@@ -79,6 +87,7 @@ local function boot()
     Spawner.adoptExisting()
     Streamer.start()
     Saver.start()
+    Policies.start()
 
     U.info('%d véhicule(s) persistant(s) chargé(s) en %.1f ms', Store.count, U.nowMs() - t0)
 end

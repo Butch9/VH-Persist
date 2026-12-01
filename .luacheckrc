@@ -36,6 +36,12 @@ read_globals = {
     'SetVehicleEngineOn', 'SetVehicleFuelLevel', 'GetVehicleFuelLevel', 'SetEntityInvincible',
     'SetVehicleCanBeVisiblyDamaged', 'IsEntityDead', 'GetEntitySubmergedLevel',
     'GetModelDimensions', 'GetVehicleDeformationAtPos', 'SetVehicleDamage', 'GetVehicleHandlingFloat',
+    'GetInvokingResource', 'RegisterKeyMapping', 'SetNewWaypoint', 'GetDisplayNameFromVehicleModel', 'GetLabelText',
+    'IsModelInCdimage', 'IsModelAVehicle', 'IsThisModelABoat', 'IsThisModelAJetski', 'IsThisModelAHeli',
+    'IsThisModelAPlane', 'IsThisModelABike', 'IsThisModelABicycle', 'IsThisModelATrain',
+    'SetTextFont', 'SetTextScale', 'SetTextColour', 'SetTextOutline', 'SetTextCentre', 'BeginTextCommandDisplayText',
+    'AddTextComponentSubstringPlayerName', 'EndTextCommandDisplayText', 'World3dToScreen2d', 'DrawLine',
+    'GetClosestVehicleNodeWithHeading', 'GetGroundZFor_3dCoord', 'GetWaterHeight', 'SetVehicleOnGroundProperly',
 }
 
 files['fxmanifest.lua'] = {

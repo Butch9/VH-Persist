@@ -17,6 +17,7 @@ local Security = require 'server.security'
 local F, D = Store.F, Store.D
 
 local Saver = {
+    onSnapshot = nil, -- function(rec, entity, extra) : branchée par server/policies.lua
     dirtySet = {},  -- id -> true
     dirtyCount = 0,
     stats = { flushes = 0, lastFlushMs = 0, lastFlushRecords = 0, lastFlushQueries = 0, failures = 0, snapshots = 0, unchanged = 0 },
@@ -279,6 +280,7 @@ function Saver.ingest(src, rec, entity, reason, payload)
     end
 
     if bits ~= 0 then Saver.markDirty(rec, bits) else Saver.stats.unchanged = Saver.stats.unchanged + 1 end
+    if Saver.onSnapshot then Saver.onSnapshot(rec, entity, extra) end
     U.debug('snapshot %s (%s) de %s : bits=%d', rec.id, reason, src, bits)
     return true
 end
