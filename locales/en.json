@@ -76,5 +76,6 @@
     "debug_on": "Debug overlay enabled.",
     "debug_off": "Debug overlay disabled.",
     "debug_hud": "chunk %s:%s · bucket %s · %s in this chunk~n~total %s · live %s · queue %s · to save %s",
-    "profile_title": "Profiling"
+    "profile_title": "Profiling",
+    "err_excluded_zone": "excluded area (shell / interior)"
 }

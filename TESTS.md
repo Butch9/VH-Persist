@@ -264,3 +264,31 @@ Hors jeu : `./tools/check.sh` → `OK` (luac, luacheck, locales, events, 17 test
 
 ### Récapitulatif à renvoyer après la session de test
 Pour chaque section : ✔ / ✘ + extrait de log ou capture F8/`resmon`/`/pprofile`. Joindre `config.lua` si modifié.
+
+---
+
+## Exclusions — shells et intérieurs
+
+Hors jeu : buckets, plages, zones (altitude, boîte, sphère par bucket), purge au démarrage, refus de `/persist`,
+pas d'auto-persistance, retrait en entrant dans une zone ou un bucket exclu (92 tests au total).
+
+Préparation : remplir `Config.Exclusions` selon le script de logement (bucket et/ou position des shells).
+Au démarrage, la console affiche `exclusions actives : N bucket(s), N plage(s), N zone(s)`.
+
+### E.1 Pas de persistance dans un shell
+- ▶ Entrer avec un véhicule perso dans un garage de shell, descendre sans le ranger.
+- ✔ Aucune ligne créée dans `persist_vehicles` ; en debug, pas de `auto-persistance`.
+- ▶ `/persist` dans le shell → ✔ « Impossible de rendre ce véhicule persistant : zone exclue (shell / intérieur) ».
+
+### E.2 Entrée d'un véhicule déjà persistant
+- ▶ Véhicule persistant à l'extérieur, le faire entrer dans le shell (porte du script, téléportation, changement de bucket).
+- ✔ Log `exclusion … entré dans « <zone> » : persistance retirée` ; l'entité reste, le script de logement la gère.
+- ▶ Ressortir avec, descendre dehors → ✔ redevient persistant (`auto-persistance … true`).
+
+### E.3 Démarrage
+- ▶ Ajouter une zone qui englobe un véhicule déjà persistant, redémarrer la ressource.
+- ✔ `N persistance(s) obsolète(s) supprimée(s)` ; le véhicule n'est plus géré par VH-Persist.
+
+### E.4 Pas d'effet de bord
+- ▶ Hélicoptère persistant en vol à l'altitude maximale habituelle → ✔ toujours persistant (sinon remonter `minZ` ou lui associer un bucket).
+- ▶ Véhicules persistants dans le bucket 0 hors zones → ✔ comportement inchangé.

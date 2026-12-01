@@ -10,6 +10,7 @@ local Store = require 'server.store'
 local DB = require 'server.db'
 local Bridge = require 'bridge.server'
 local Persist = require 'server.persist'
+local Exclusions = require 'server.exclusions'
 
 local F = Store.F
 local EMPTY_PROPS = U.canonicalJson({ p = {}, x = {} })
@@ -39,6 +40,9 @@ local function generate(src, n)
     local ped = GetPlayerPed(src)
     local origin = GetEntityCoords(ped)
     local bucket = GetPlayerRoutingBucket(src)
+    if Exclusions.check(origin.x, origin.y, origin.z, bucket) then
+        return notify(src, L('persist_fail', L('err_excluded_zone')), 'error')
+    end
     local cfg = config.LoadTest
     local side = math.ceil(math.sqrt(n))
     local half = (side - 1) * cfg.spacing / 2

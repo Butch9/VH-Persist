@@ -16,6 +16,7 @@ require 'server.loadtest'
 require 'server.player'
 require 'server.admin'
 local Policies = require 'server.policies'
+local Exclusions = require 'server.exclusions'
 
 local RESOURCE = GetCurrentResourceName()
 if RESOURCE ~= 'qbx_persistence' then
@@ -64,6 +65,13 @@ local function boot()
             else
                 rec.citizenid = s.citizenid
             end
+        end
+        local excluded = keep and Exclusions.check(rec.x, rec.y, rec.z, rec.bucket)
+        if excluded then
+            -- zone exclue ajoutée depuis (shell, intérieur) : on retire la persistance
+            keep = false
+            stale[#stale + 1] = { query = DB.Q.delete, values = { rec.id } }
+            U.debug('boot : véhicule %s retiré (zone exclue %s)', rec.id, excluded)
         end
         if keep then
             Store.add(rec)

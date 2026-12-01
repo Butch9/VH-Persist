@@ -43,6 +43,7 @@ Un véhicule persistant n'existe comme **entité** que près d'un joueur. Le res
 - Synchronisation avec les garages (qbx_garages) : un véhicule ne peut pas être à la fois rangé et dans le monde. Protection anti-dupe.
 - Politiques configurables : véhicule détruit, véhicule dans l'eau, abandon après N jours, suppression par un script tiers.
 - Au respawn, un véhicule sous la map ou dans l'eau est replacé en lieu sûr.
+- **Exclusions** (shells de logement, intérieurs) par routing bucket, plage de buckets et zones (altitude, boîte, sphère) : aucun véhicule n'y est persistant.
 
 **UX**
 - Joueur : menu « Mes véhicules » (état, distance, point GPS) et notifications.
@@ -98,6 +99,7 @@ Tout se règle dans **`config.lua`**, entièrement commenté en français. Ce fi
 | `Streaming` | rayons de spawn/despawn, intervalles, budgets, plafonds, timeouts |
 | `Save` | auto-persistance, intervalle de flush, déclencheurs client |
 | `Deformation` | grille d'échantillonnage, compression, réglages de réapplication |
+| `Exclusions` | buckets, plages de buckets et zones (altitude, boîte, sphère) sans persistance : shells, intérieurs |
 | `Policies` | détruit / eau / abandon / suppression externe, prix fourrière |
 | `Cache` | taille du cache LRU des données lourdes |
 | `Security` | distances, taille max des props, rate limits, seuil d'alerte |
@@ -148,7 +150,7 @@ local saved = exports.qbx_persistence:ForceSave(persistentId)
 -- Résumé d'un véhicule
 local rec = exports.qbx_persistence:GetRecord(persistentId)
 ```
-Codes d'erreur de `SetPersistent` : `invalid_entity`, `already_persistent`, `invalid_plate`, `busy`, `plate_conflict`, `model_mismatch`, `db_error`, `not_persistent`, `error`.
+Codes d'erreur de `SetPersistent` : `invalid_entity`, `already_persistent`, `excluded_zone`, `invalid_plate`, `busy`, `plate_conflict`, `model_mismatch`, `db_error`, `not_persistent`, `error`.
 
 ### Client
 ```lua
@@ -261,6 +263,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Permissions | `lib.addCommand restricted` + ACE `qbx_persistence.staff` | ACE natif, compatible avec les permissions Qbox |
 | Hash de modèle | Normalisé en entier signé 32 bits | les natifs peuvent renvoyer la forme signée ou non signée |
 | Ressource | À la racine du dépôt | validé en phase 1 |
+| Shells / intérieurs | Exclus de la persistance (buckets + zones) ; le garage du shell est géré par le script de logement comme un garage classique | un shell n'existe que quand quelqu'un est dedans et son sol n'est pas vu comme le sol de la map : y persister des véhicules les ferait tomber ou les déplacerait |
 
 ---
 
@@ -298,6 +301,11 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - [ ] `stop qbx_persistence` : les requêtes envoyées à oxmysql pendant l'arrêt sont exécutées (sinon, s'appuyer sur les flushs txAdmin et `flushInterval`).
 - [ ] Les events txAdmin `txAdmin:events:scheduledRestart` et `serverShuttingDown` sont bien reçus.
 
+**Shells / logements**
+- [ ] Où le script de logement crée ses shells (altitude, coordonnées) et dans quels routing buckets : remplir `Config.Exclusions`.
+- [ ] Le garage du shell passe le véhicule à l'état « rangé » (ou équivalent) en base quand on le gare.
+- [ ] Une zone d'altitude seule (`minZ`) ne gêne pas les hélicoptères et avions persistants.
+
 **Réglages en jeu**
 - [ ] `Deformation.damageMultiplier` et `radius` (TESTS.md §5.4).
 - [ ] `Streaming.spawnRadius` et `despawnRadius` selon la densité de la map et la distance de culling OneSync.
@@ -311,7 +319,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 ./tools/check.sh   # syntaxe Lua 5.4 (luac), luacheck, locales FR/EN, cohérence events/callbacks,
                    # tests unitaires (tools/test_pure.lua) et simulation serveur (tools/sim_test.lua)
 ```
-- `tools/sim/runtime.lua` simule le runtime FiveM côté serveur : threads, temps virtuel, entités, propriétaire réseau = joueur le plus proche, statebags, oxmysql, ox_lib. Ce n'est **pas** une émulation de GTA/OneSync : il exerce la logique (streaming, file, plafonds, hystérésis, anti-dupe, write-behind, sécurité, politiques, exports). 79 scénarios.
+- `tools/sim/runtime.lua` simule le runtime FiveM côté serveur : threads, temps virtuel, entités, propriétaire réseau = joueur le plus proche, statebags, oxmysql, ox_lib. Ce n'est **pas** une émulation de GTA/OneSync : il exerce la logique (streaming, file, plafonds, hystérésis, anti-dupe, write-behind, sécurité, politiques, exports). 92 scénarios.
 - `.luacheckrc` liste chaque natif utilisé, après relecture. Un natif nouveau ou mal orthographié déclenche un avertissement.
 - Le code client (rendu, menus, natifs GTA) n'est pas simulé. Il est couvert par [`TESTS.md`](TESTS.md).
 
@@ -327,4 +335,5 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | `security … props-invalid … invalid:<clé>` | une version d'ox_lib renvoie une valeur hors bornes : ajuster le validateur de cette clé dans `server/security.lua` |
 | `rate-limit` fréquents | élargir `Security.rateLimits` |
 | Doublons | vérifier l'ordre « ranger » de qbx_garages (checklist) et les logs `anti-dupe` |
+| Un véhicule perd sa persistance sans raison | log `exclusion … entré dans « zone »` : zone ou bucket exclu trop large dans `Config.Exclusions` |
 | `resmon` élevé | `/pprofile` : regarder le pire tick du streamer, la file et le flush ; augmenter `tickInterval`, réduire les plafonds |

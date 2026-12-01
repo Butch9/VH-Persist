@@ -76,5 +76,6 @@
     "debug_on": "Overlay de debug activé.",
     "debug_off": "Overlay de debug désactivé.",
     "debug_hud": "chunk %s:%s · bucket %s · %s dans ce chunk~n~total %s · en jeu %s · file %s · à sauver %s",
-    "profile_title": "Profiling"
+    "profile_title": "Profiling",
+    "err_excluded_zone": "zone exclue (shell / intérieur)"
 }

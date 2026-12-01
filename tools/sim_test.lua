@@ -8,6 +8,15 @@ config.Debug = false
 config.Logs.console = false
 config.Streaming.maxPerPlayer = 80
 config.Streaming.maxSpawned = 350
+config.Exclusions = {
+    buckets = { 77 },
+    bucketRanges = { { 5000, 5999 } },
+    zones = {
+        { name = 'ciel', minZ = 1000.0 },
+        { name = 'boite', min = { x = 4000.0, y = 4000.0, z = 0.0 }, max = { x = 4100.0, y = 4100.0, z = 100.0 } },
+        { name = 'sphere_b9', center = { x = 6000.0, y = 6000.0, z = 30.0 }, radius = 20.0, bucket = 9 },
+    },
+}
 
 local passed, failed = 0, 0
 local function check(name, cond, extra)
@@ -60,12 +69,19 @@ for i = 1, 400 do
     }
     if owned then R.plateToVehicleId[plate] = 1000 + i end
 end
-R.setNextId(400)
+-- un véhicule enregistré dans une zone désormais exclue (shell dans le ciel) : retiré au démarrage
+R.db.rows[#R.db.rows + 1] = {
+    id = 401, vehicle_id = nil, citizenid = nil, plate = 'SIMSKY', model = 'sultan', model_hash = GetHashKey('sultan'),
+    vtype = 'automobile', x = 50.0, y = 50.0, z = 1500.0, heading = 0.0, chunk_x = 0, chunk_y = 0, bucket = 0,
+    flags = 16, props_hash = 777, last_interaction = os.time(),
+}
+R.setNextId(500)
 
 -- Boot
 require 'server.main'
 local Store = require 'server.store'
 local Streamer = require 'server.streamer'
+local Persist = require 'server.persist'
 
 -- getStatesForPersisted (query multi-lignes) : on renvoie les véhicules joueurs « sortis »
 local origQuery = MySQL.query.await
@@ -216,7 +232,6 @@ check('doublon en jeu : la copie récente est persistante', after and after.enti
 -- 10. Plaque clonée sur un autre modèle : refus
 local fake = CreateVehicleServerSetter(GetHashKey('adder'), 'automobile', 0.0, 0.0, 30.0, 0.0)
 SetVehicleNumberPlateText(fake, livePlate)
-local Persist = require 'server.persist'
 local okFake, errFake
 CreateThread(function() okFake, errFake = Persist.register(fake, { preferNew = true }) end)
 R.advance(100)
@@ -485,6 +500,61 @@ R.clientSends(1, 'qbx_persistence:server:snapshot', de.netId, 'damage',
     { props = { plate = de.plate, model = de.model }, deform = '5,7,3|2:0.3:0:0' })
 R.advance(100)
 check('respawn : nouveaux dégâts pris en compte', Store.getHeavy(dr.id).deform == '5,7,3|2:0.3:0:0')
+
+-- 23. Exclusions (shells / intérieurs)
+local Exclusions = require 'server.exclusions'
+check('exclusion : bucket listé', Exclusions.check(0, 0, 30, 77) == 'bucket:77')
+check('exclusion : plage de buckets', Exclusions.check(0, 0, 30, 5500) == 'bucket:5500')
+check('exclusion : altitude', Exclusions.check(0, 0, 1500, 0) == 'ciel')
+check('exclusion : boîte', Exclusions.check(4050, 4050, 30, 0) == 'boite')
+check('exclusion : sphère limitée à un bucket', Exclusions.check(6005, 6000, 30, 9) == 'sphere_b9' and Exclusions.check(6005, 6000, 30, 0) == nil)
+check('exclusion : hors zone', Exclusions.check(100, 100, 30, 0) == nil and Exclusions.check(100, 100, 30, 76) == nil)
+check('exclusion : purge au démarrage', Store.get(401) == nil and Store.getByPlate('SIMSKY') == nil)
+
+-- /persist / SetPersistent refusé dans une zone exclue
+local skyVeh = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 300.0, 300.0, 1500.0, 0.0)
+SetVehicleNumberPlateText(skyVeh, 'SKY00001')
+local exOk, exErr
+CreateThread(function() exOk, exErr = Persist.register(skyVeh, {}) end)
+R.advance(100)
+check('exclusion : enregistrement refusé', exOk == false and exErr == 'excluded_zone', exErr)
+DeleteEntity(skyVeh)
+
+-- auto-persistance : refusée dans la zone, acceptée hors zone (témoin)
+R.plateToVehicleId['SHELL01'] = 9001
+R.plateToVehicleId['OUTSIDE1'] = 9002
+R.movePlayer(1, 4050.0, 4050.0)
+R.advance(2000)
+local shellVeh = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 4052.0, 4050.0, 30.0, 0.0)
+SetVehicleNumberPlateText(shellVeh, 'SHELL01')
+R.clientSends(1, 'qbx_persistence:server:candidate', R.entities[shellVeh].netId)
+R.advance(500)
+check('exclusion : pas d\'auto-persistance dans un shell', Store.getByPlate('SHELL01') == nil)
+R.movePlayer(1, 3000.0, 3000.0)
+R.advance(2000)
+local outVeh = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 3002.0, 3000.0, 30.0, 0.0)
+SetVehicleNumberPlateText(outVeh, 'OUTSIDE1')
+R.clientSends(1, 'qbx_persistence:server:candidate', R.entities[outVeh].netId)
+R.advance(500)
+local outRec = Store.getByPlate('OUTSIDE1')
+check('exclusion : témoin hors zone persistant', outRec ~= nil)
+
+-- véhicule persistant conduit dans un shell : persistance retirée, entité conservée
+R.entities[outVeh].x, R.entities[outVeh].y = 4060.0, 4060.0
+R.movePlayer(1, 4058.0, 4060.0)
+R.advance(2000)
+check('exclusion : persistance retirée en entrant dans la zone', Store.get(outRec.id) == nil)
+check('exclusion : entité conservée', DoesEntityExist(outVeh) and Entity(outVeh).state.persistentId == nil)
+
+-- véhicule persistant passé dans un bucket exclu (téléporté dans un shell instancié)
+local bRec
+R.movePlayer(1, 120.0, 120.0)
+R.advance(15000)
+for _, rec in pairs(Store.records) do if rec.spawnState == 'live' then bRec = rec break end end
+local bEnt = bRec.entity
+SetEntityRoutingBucket(bEnt, 77)
+R.advance(2000)
+check('exclusion : bucket exclu → persistance retirée', Store.get(bRec.id) == nil and DoesEntityExist(bEnt))
 
 print(('Streamer : dernier tick %.3f ms, max %.3f ms, file max %d'):format(
     Streamer.stats.lastTickMs, Streamer.stats.maxTickMs, Streamer.stats.queuePeak))

@@ -146,6 +146,41 @@ return {
     --               le véhicule reste « sorti » pour qbx_garages)
     -- Pour un véhicule staff (sans propriétaire), impound/insurance = suppression.
     ---------------------------------------------------------------------------
+    ---------------------------------------------------------------------------
+    -- Exclusions (shells de logement, intérieurs, instances…)
+    -- Dans une zone exclue, AUCUN véhicule n'est persistant :
+    --   - pas d'auto-persistance, /persist et SetPersistent refusés ;
+    --   - un véhicule persistant qui y entre (conduit, téléporté, changé de
+    --     bucket) perd sa persistance : l'entité reste, c'est le script de
+    --     logement/garage qui la gère (rangement, suppression à la sortie…) ;
+    --   - au démarrage, les véhicules enregistrés dans une zone exclue sont retirés.
+    -- À REMPLIR selon votre script de logement (où et dans quel bucket il crée les shells).
+    ---------------------------------------------------------------------------
+    Exclusions = {
+        -- Routing buckets exclus, un par un.
+        buckets = {
+            -- 1001, 1002,
+        },
+        -- Plages de buckets exclues { min, max } (bornes incluses).
+        -- Ex. si le script de logement met chaque shell dans un bucket >= 1000 : { 1000, 999999 }
+        bucketRanges = {
+            -- { 1000, 999999 },
+        },
+        -- Zones exclues. Une zone correspond si TOUTES les conditions indiquées sont vraies :
+        --   minZ / maxZ       : altitude (shells dans le ciel ou sous la map)
+        --   min / max         : boîte { x =, y =, z = } (coins opposés)
+        --   center / radius   : sphère { x =, y =, z = } + rayon en mètres
+        --   bucket            : limite la zone à un routing bucket précis
+        -- Attention : une zone d'altitude seule (minZ) s'applique aussi aux véhicules volants.
+        -- Choisir une altitude au-dessus des vols normaux, ou l'associer à un bucket.
+        zones = {
+            -- { name = 'shells_ciel',     minZ = 1000.0 },
+            -- { name = 'shells_sous_sol', maxZ = -150.0 },
+            -- { name = 'garage_agence',   min = { x = -820.0, y = 170.0, z = 60.0 }, max = { x = -790.0, y = 200.0, z = 80.0 } },
+            -- { name = 'showroom',        center = { x = -45.0, y = -1098.0, z = 26.0 }, radius = 25.0, bucket = 0 },
+        },
+    },
+
     Policies = {
         destroyed  = 'impound',
         water      = 'impound',
