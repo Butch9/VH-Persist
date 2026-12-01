@@ -146,6 +146,25 @@ return {
     Security = {
         maxReportDistance = 60.0, -- distance max joueur ↔ véhicule pour accepter un rapport
         candidateCooldown = 60,   -- (s) cache négatif des plaques non possédées
+        maxPropsSize      = 16384, -- taille max du JSON de props (octets) ; au-delà : rejet + log
+        -- Clés de props inconnues (nouvelles versions d'ox_lib) : conservées si ce
+        -- sont des scalaires simples (nombre borné, booléen, chaîne courte), sinon ignorées.
+        keepUnknownProps  = true,
+        -- Déplacement max d'un véhicule entre deux ticks du streamer avant log « téléporté »
+        teleportDistance  = 250.0,
+
+        -- Rate limiting (seau à jetons par joueur et par point d'entrée) :
+        -- rate = jetons rechargés par seconde, burst = réserve max.
+        rateLimits = {
+            snapshot  = { rate = 1.0,  burst = 8 },   -- snapshots spontanés (sortie, moteur, dégâts)
+            applied   = { rate = 20.0, burst = 100 }, -- acquittements (bornés par les envois serveur)
+            candidate = { rate = 0.5,  burst = 3 },   -- candidats à l'auto-persistance
+            player    = { rate = 1.0,  burst = 3 },   -- menu « Mes véhicules »
+            admin     = { rate = 5.0,  burst = 20 },  -- panneau staff
+        },
+
+        -- Avertissements de sécurité : au-delà de N en 5 minutes, alerte (log + webhook)
+        strikesBeforeAlert = 10,
     },
 
     ---------------------------------------------------------------------------

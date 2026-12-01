@@ -146,3 +146,34 @@ Hors jeu : validation/stockage/suppression de la déformation couverts par la si
 - Si la déformation restaurée est trop faible : augmenter `Deformation.damageMultiplier` ; trop forte ou « explosive » :
   le baisser ou réduire `radius`. Noter les valeurs retenues.
 - ▶ Tester `grid = { x = 4, y = 5, z = 2 }` (rapide) et `{ x = 6, y = 9, z = 3 }` (précis) et comparer.
+
+---
+
+## Phase 6 — Sécurité
+
+Hors jeu : la simulation couvre assainissement, taille max, rate limit, réponses non sollicitées,
+entrées mal typées, non-propriétaire, téléportation (59 tests).
+
+Les tests ci-dessous demandent un **compte de test** et un outil d'exécution Lua côté client
+(console F8 d'un serveur de dev avec `sv_scriptHookAllowed` / menu de dev). **Ne jamais faire sur la prod.**
+
+### 6.1 Événements forgés
+- ▶ Depuis un client non admin : `TriggerServerEvent('qbx_persistence:server:snapshot', <netId d'un véhicule persistant éloigné>, 'exit', { props = {} })`
+  ✔ Ignoré ; si le joueur n'est ni propriétaire ni conducteur : rien en base.
+- ▶ Même chose avec `{ props = { plate = '<plaque>', model = <hash>, modEngine = 999 } }` sur son propre véhicule
+  ✔ Log `security … props-invalid … invalid:modEngine`.
+- ▶ Envoyer 50 snapshots en boucle → ✔ seuls ~8 acceptés ; après 10 rejets en 5 min : log `security:alert` (+ webhook).
+- ▶ `TriggerServerEvent('qbx_persistence:server:applied', 1, 1)` → ✔ ignoré, aucune erreur console.
+- ▶ Vérifier qu'aucun event ne permet de spawn/déplacer/supprimer : relire `server/net.lua` (3 events, aucun ne le fait).
+
+### 6.2 Incohérences
+- ▶ Changer la plaque d'un véhicule persistant via un script/menu puis en descendre.
+  ✔ Log `security … incoherence … plaque rapportée … ≠ …`, la base garde l'ancienne plaque.
+- ▶ Téléporter un véhicule persistant à plus de 250 m (menu admin, véhicule vide).
+  ✔ Log `incoherence … téléporté de N m`.
+
+### 6.3 Commandes staff
+- ▶ Joueur sans `group.admin` : `/persist`, `/unpersist`, `/ploadtest 10` → ✔ refusées par ox_lib.
+- ▶ En admin : chaque commande → ✔ ligne de log `staff:*` (console + `lib.logger` + webhook si configuré).
+- ▶ Webhook : `set qbx_persistence_webhook "https://discord.com/api/webhooks/..."` dans server.cfg, restart
+  ✔ messages regroupés (≤ 1 envoi / 2 s) dans le salon Discord.

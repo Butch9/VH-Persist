@@ -199,17 +199,22 @@ local interactionReasons = { exit = true, engine = true }
 
 --- payload = { props = table, extra = table|nil, deform = string|false|nil }
 function Saver.ingest(src, rec, entity, reason, payload)
-    local props = payload.props
-    if type(props) ~= 'table' then return false, 'bad_payload' end
+    local props, why = Security.sanitizeProps(payload.props)
+    if not props then
+        Security.strike(src, 'props-invalid', ('véhicule %s : %s'):format(rec.id, tostring(why)))
+        return false, 'bad_payload'
+    end
 
-    -- Cohérence plaque / modèle avec ce que le serveur sait
+    -- Cohérence plaque / modèle avec ce que le serveur sait (le serveur lit aussi la plaque réelle)
     local plate = U.normalizePlate(props.plate)
-    if plate ~= rec.plate then
-        Security.log(src, 'incoherence', ('véhicule %s : plaque rapportée %s ≠ %s'):format(rec.id, tostring(plate), rec.plate))
+    local serverPlate = U.normalizePlate(GetVehicleNumberPlateText(entity))
+    if plate ~= rec.plate or (serverPlate and serverPlate ~= '' and serverPlate ~= rec.plate) then
+        Security.strike(src, 'incoherence', ('véhicule %s : plaque rapportée %s / en jeu %s ≠ %s'):format(
+            rec.id, tostring(plate), tostring(serverPlate), rec.plate))
         return false, 'plate_mismatch'
     end
-    if U.toSigned32(props.model) ~= rec.hash then
-        Security.log(src, 'incoherence', ('véhicule %s : modèle rapporté %s ≠ %s'):format(rec.id, tostring(props.model), rec.hash))
+    if U.toSigned32(props.model) ~= rec.hash or U.toSigned32(GetEntityModel(entity)) ~= rec.hash then
+        Security.strike(src, 'incoherence', ('véhicule %s : modèle rapporté %s ≠ %s'):format(rec.id, tostring(props.model), rec.hash))
         return false, 'model_mismatch'
     end
     props.model = rec.hash
@@ -219,9 +224,15 @@ function Saver.ingest(src, rec, entity, reason, payload)
     local fuel = Bridge.fuel.get(entity)
     if fuel then props.fuelLevel = U.round(fuel, 1) end
 
-    local extra = payload.extra or {}
-    local stored = { p = props, x = { mileage = type(extra.mileage) == 'number' and extra.mileage or nil } }
+    local extra = type(payload.extra) == 'table' and payload.extra or {}
+    local mileage = type(extra.mileage) == 'number' and extra.mileage >= 0 and extra.mileage < 1e8
+        and U.round(extra.mileage, 1) or nil
+    local stored = { p = props, x = { mileage = mileage } }
     local json = U.canonicalJson(stored)
+    if #json > config.Security.maxPropsSize then
+        Security.strike(src, 'props-too-large', ('véhicule %s : %d octets'):format(rec.id, #json))
+        return false, 'too_large'
+    end
     local hash = GetHashKey(json)
 
     local bits = 0
@@ -238,9 +249,9 @@ function Saver.ingest(src, rec, entity, reason, payload)
 
     -- Déformation : nil = non mesurée (inchangée), false = intacte, string = déformée
     if payload.deform ~= nil then
-        local deform, why = Security.sanitizeDeform(payload.deform)
+        local deform, dwhy = Security.sanitizeDeform(payload.deform)
         if deform == nil then
-            Security.log(src, 'invalid-data', ('véhicule %s : déformation rejetée (%s)'):format(rec.id, tostring(why)))
+            Security.strike(src, 'deform-invalid', ('véhicule %s : %s'):format(rec.id, tostring(dwhy)))
         else
             local dhash = deform and GetHashKey(deform) or 0
             if dhash ~= (rec.deformHash or 0) then
@@ -298,6 +309,12 @@ function Saver.requestSnapshot(rec, timeout)
         end
     end)
     return Citizen.Await(p)
+end
+
+--- Une demande de snapshot est-elle en attente pour ce joueur ?
+function Saver.hasPending(src, reqId)
+    local req = pending[reqId]
+    return req ~= nil and req.src == src
 end
 
 --- Appelé par le handler réseau après ingestion d'un snapshot portant un reqId.

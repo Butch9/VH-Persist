@@ -17,6 +17,7 @@ local Persist = require 'server.persist'
 -------------------------------------------------------------------------------
 RegisterNetEvent('qbx_persistence:server:applied', function(netId, token, correction)
     local src = source
+    if not Security.allow(src, 'applied') then return end
     local entity, rec = Security.resolve(netId)
     if not rec or rec.spawnState ~= 'applying' then return end
     if rec.applyOwner ~= src or rec.applyToken ~= token or math.type(token) ~= 'integer' then return end
@@ -40,7 +41,16 @@ local validReasons = { exit = true, engine = true, damage = true, request = true
 
 RegisterNetEvent('qbx_persistence:server:snapshot', function(netId, reason, payload, reqId)
     local src = source
-    if not validReasons[reason] or type(payload) ~= 'table' then return end
+    if not validReasons[reason] or type(payload) ~= 'table' then
+        Security.strike(src, 'bad-event', 'snapshot mal formé')
+        return
+    end
+    if reason == 'request' then
+        -- réponse à une demande du serveur : bornée par le serveur lui-même
+        if math.type(reqId) ~= 'integer' or not Saver.hasPending(src, reqId) then return end
+    elseif not Security.allow(src, 'snapshot') then
+        return
+    end
     local entity, rec = Security.resolve(netId)
     if not rec then return end
     if rec.spawnState ~= 'live' or not rec.applied then return end -- jamais avant application des props
@@ -65,6 +75,7 @@ local negativeCache = {} -- plaque -> horodatage d'expiration
 RegisterNetEvent('qbx_persistence:server:candidate', function(netId)
     local src = source
     if not config.Save.autoPersistOwned or not Bridge.garage.enabled then return end
+    if not Security.allow(src, 'candidate') then return end
     local entity, rec = Security.resolve(netId)
     if not entity or rec then return end
     if GetEntityType(entity) ~= 2 then return end

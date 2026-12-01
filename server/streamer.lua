@@ -332,8 +332,18 @@ end
 -- Passe sur les véhicules en jeu : position + despawn
 -------------------------------------------------------------------------------
 --- Un véhicule en jeu s'est déplacé depuis le tick précédent.
+local teleportDistance = config.Security.teleportDistance
+
 function Streamer.onLiveMoved(rec, entity, moved)
     Saver.markDirty(rec, Store.D.META)
+    if moved > teleportDistance then
+        -- déplacement impossible en un tick : téléportation (staff, script… ou triche)
+        local ped = GetPedInVehicleSeat(entity, -1)
+        local owner = NetworkGetEntityOwner(entity)
+        Bridge.logs.log(owner and owner > 0 and owner or 0, 'incoherence',
+            ('véhicule %s (%s) téléporté de %.0f m (conducteur : %s)'):format(
+                rec.id, rec.plate, moved, ped ~= 0 and 'oui' or 'non'))
+    end
     -- déplacé sans conducteur (poussé, remorqué, percuté) : snapshot quand il s'immobilise
     if GetPedInVehicleSeat(entity, -1) == 0 then rec.unattendedMove = true end
 end

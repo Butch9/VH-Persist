@@ -7,12 +7,77 @@ local config = require 'config'
 local Store = require 'server.store'
 local Bridge = require 'bridge.server'
 
-local Security = {}
+local U = require 'shared.utils'
+
+local Security = { stats = { rateLimited = 0, rejected = 0, alerts = 0 } }
 
 local function log(src, event, message)
     Bridge.logs.log(src, event, message)
 end
 Security.log = log
+
+-------------------------------------------------------------------------------
+-- Avertissements (strikes) : comptés par joueur sur 5 minutes
+-------------------------------------------------------------------------------
+local strikes = {} -- src -> { count, since, alerted }
+local STRIKE_WINDOW = 300000
+
+--- Enregistre un comportement suspect. `logIt` = false pour ne pas journaliser chaque occurrence.
+function Security.strike(src, reason, details, logIt)
+    if not src or src <= 0 then return end
+    Security.stats.rejected = Security.stats.rejected + 1
+    local now = GetGameTimer()
+    local s = strikes[src]
+    if not s or now - s.since > STRIKE_WINDOW then
+        s = { count = 0, since = now }
+        strikes[src] = s
+    end
+    s.count = s.count + 1
+    if logIt ~= false then
+        log(src, 'security', ('%s%s'):format(reason, details and (' : ' .. details) or ''))
+    end
+    if s.count >= config.Security.strikesBeforeAlert and not s.alerted then
+        s.alerted = true
+        Security.stats.alerts = Security.stats.alerts + 1
+        log(src, 'security:alert', ('%d avertissements en 5 min (dernier : %s)'):format(s.count, reason))
+    end
+end
+
+-------------------------------------------------------------------------------
+-- Rate limiting : seau à jetons par joueur et par clé
+-------------------------------------------------------------------------------
+local buckets = {} -- src -> key -> { tokens, last }
+
+function Security.allow(src, key)
+    local rule = config.Security.rateLimits[key]
+    if not rule then return true end
+    local now = GetGameTimer()
+    local pb = buckets[src]
+    if not pb then pb = {} buckets[src] = pb end
+    local b = pb[key]
+    if not b then
+        b = { tokens = rule.burst, last = now }
+        pb[key] = b
+    else
+        b.tokens = math.min(rule.burst, b.tokens + (now - b.last) / 1000 * rule.rate)
+        b.last = now
+    end
+    if b.tokens < 1 then
+        Security.stats.rateLimited = Security.stats.rateLimited + 1
+        -- on ne journalise pas chaque dépassement (inonderait les logs) : seulement les alertes
+        Security.strike(src, 'rate-limit:' .. key, nil, false)
+        U.debug('rate limit %s pour %s', key, src)
+        return false
+    end
+    b.tokens = b.tokens - 1
+    return true
+end
+
+AddEventHandler('playerDropped', function()
+    local src = tonumber(source)
+    buckets[src] = nil
+    strikes[src] = nil
+end)
 
 --- Résout un netId envoyé par un client en (entity, rec) persistant valide.
 function Security.resolve(netId)
@@ -36,6 +101,171 @@ function Security.canReport(src, entity)
     local dist = #(GetEntityCoords(ped) - GetEntityCoords(entity))
     if dist > config.Security.maxReportDistance then return false, 'too_far' end
     return true
+end
+
+-------------------------------------------------------------------------------
+-- Assainissement des props (lib.getVehicleProperties)
+-- Liste blanche typée et bornée. Une clé connue invalide = rejet du snapshot.
+-------------------------------------------------------------------------------
+local function isInt(v, lo, hi)
+    return math.type(v) == 'integer' and v >= lo and v <= hi
+end
+
+local function num(v, lo, hi, decimals)
+    if type(v) ~= 'number' or v ~= v then return nil end
+    if v < lo or v > hi then return nil end
+    return decimals and U.round(v, decimals) or v
+end
+
+local function rgb(v)
+    if type(v) ~= 'table' or #v ~= 3 then return nil end
+    for i = 1, 3 do if not isInt(v[i], 0, 255) then return nil end end
+    return { v[1], v[2], v[3] }
+end
+
+-- Validateurs : renvoient la valeur nettoyée, ou nil si invalide
+local V = {}
+V.int = function(lo, hi) return function(v) if isInt(v, lo, hi) then return v end end end
+V.num = function(lo, hi, d) return function(v) return num(v, lo, hi, d) end end
+V.bool = function(v) if type(v) == 'boolean' then return v end end
+V.health = function(v) -- -4000..1000 (léger dépassement flottant toléré puis borné)
+    local x = num(v, -4000, 1001, 0)
+    if x and x > 1000 then x = 1000 end
+    return x
+end
+V.color = function(v) -- index de palette ou {r,g,b}
+    if isInt(v, 0, 255) then return v end
+    return rgb(v)
+end
+V.rgb = rgb
+V.neonEnabled = function(v)
+    if type(v) ~= 'table' or #v > 4 then return nil end
+    local out = {}
+    for i = 1, #v do
+        if type(v[i]) ~= 'boolean' then return nil end
+        out[i] = v[i]
+    end
+    return out
+end
+V.intList = function(lo, hi, maxLen) -- liste d'index (vitres/portes cassées)
+    return function(v)
+        if type(v) ~= 'table' then return nil end
+        local out, n = {}, 0
+        for k, x in pairs(v) do
+            if math.type(k) ~= 'integer' or not isInt(x, lo, hi) then return nil end
+            n = n + 1
+            if n > maxLen then return nil end
+            out[#out + 1] = x
+        end
+        table.sort(out)
+        return out
+    end
+end
+V.extras = function(v) -- { [id] = 0|1 ou bool selon la version d'ox_lib }, id 0..20
+    if type(v) ~= 'table' then return nil end
+    local out, n = {}, 0
+    for k, x in pairs(v) do
+        local id = math.tointeger(tonumber(k))
+        if not id or id < 0 or id > 20 or not (type(x) == 'boolean' or isInt(x, 0, 1)) then return nil end
+        n = n + 1
+        if n > 21 then return nil end
+        out[tostring(id)] = x
+    end
+    return out
+end
+V.tyres = function(v) -- { [index] = 1|2 } (crevé / détruit), index 0..7
+    if type(v) ~= 'table' then return nil end
+    local out, n = {}, 0
+    for k, x in pairs(v) do
+        local id = math.tointeger(tonumber(k))
+        if not id or id < 0 or id > 7 or not isInt(x, 1, 2) then return nil end
+        n = n + 1
+        if n > 8 then return nil end
+        out[tostring(id)] = x
+    end
+    return out
+end
+
+local schema = {
+    plateIndex       = V.int(0, 20),
+    bodyHealth       = V.health,
+    engineHealth     = V.health,
+    tankHealth       = V.health,
+    fuelLevel        = V.num(0, 100, 1),
+    oilLevel         = V.num(0, 100, 1),
+    dirtLevel        = V.num(0, 15, 1),
+    paintType1       = V.int(-1, 20),
+    paintType2       = V.int(-1, 20),
+    color1           = V.color,
+    color2           = V.color,
+    pearlescentColor = V.int(-1, 255),
+    interiorColor    = V.int(-1, 255),
+    dashboardColor   = V.int(-1, 255),
+    wheelColor       = V.int(-1, 255),
+    wheelWidth       = V.num(0, 10, 3),
+    wheelSize        = V.num(0, 10, 3),
+    wheels           = V.int(-1, 20),
+    windowTint       = V.int(-1, 20),
+    xenonColor       = V.int(-1, 255),
+    neonEnabled      = V.neonEnabled,
+    neonColor        = V.rgb,
+    tyreSmokeColor   = V.rgb,
+    extras           = V.extras,
+    livery           = V.int(-1, 255),
+    windows          = V.intList(0, 7, 8),
+    doors            = V.intList(0, 7, 8),
+    tyres            = V.tyres,
+    leftHeadlight    = V.bool,
+    rightHeadlight   = V.bool,
+    frontBumper      = V.bool,
+    rearBumper       = V.bool,
+    bulletProofTyres = V.bool,
+    driftTyres       = V.bool,
+}
+
+-- Toutes les clés « mod* » (modSpoilers, modLivery, modTurbo…) : index -1..255 ou booléen
+local function modValue(v)
+    if type(v) == 'boolean' then return v end
+    if isInt(v, -1, 255) then return v end
+    return nil
+end
+
+local function unknownScalar(v)
+    local t = type(v)
+    if t == 'boolean' then return v end
+    if t == 'number' and v == v and v >= -100000 and v <= 100000 then return v end
+    if t == 'string' and #v <= 32 then return v end
+    return nil
+end
+
+--- Nettoie les props reçues d'un client. Renvoie (table) ou (nil, raison).
+--- `model` et `plate` sont vérifiés par l'appelant (comparés au record serveur).
+function Security.sanitizeProps(props)
+    if type(props) ~= 'table' then return nil, 'type' end
+    local out, count = {}, 0
+    for k, v in pairs(props) do
+        count = count + 1
+        if count > 200 then return nil, 'too_many_keys' end
+        if type(k) ~= 'string' or #k > 40 then return nil, 'key' end
+        if k == 'model' or k == 'plate' then
+            out[k] = v
+        else
+            local validator = schema[k]
+            if validator then
+                local clean = validator(v)
+                if clean == nil then return nil, 'invalid:' .. k end
+                out[k] = clean
+            elseif k:match('^mod%u') then
+                local clean = modValue(v)
+                if clean == nil then return nil, 'invalid:' .. k end
+                out[k] = clean
+            elseif config.Security.keepUnknownProps then
+                local clean = unknownScalar(v)
+                if clean ~= nil then out[k] = clean end
+            end
+        end
+    end
+    return out
 end
 
 -------------------------------------------------------------------------------
