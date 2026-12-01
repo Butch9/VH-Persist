@@ -10,7 +10,11 @@ local Deform = require 'client.deformation'
 local cfg = config.Streaming
 local ENGINE = 8 -- Store.F.ENGINE (voir server/store.lua)
 
-local Apply = {}
+local Apply = {
+    -- entité -> GetGameTimer() jusqu'auquel ses événements de dégâts sont ignorés
+    -- (SetVehicleDamage pendant la réapplication déclenche des événements de dégâts)
+    suppressDamage = {},
+}
 
 local function waitEntity(netId, timeout)
     local deadline = GetGameTimer() + timeout
@@ -95,6 +99,7 @@ RegisterNetEvent('qbx_persistence:client:apply', function(netId, token, propsJso
     end
 
     if type(deform) == 'string' and deform ~= '' then
+        Apply.suppressDamage[vehicle] = GetGameTimer() + 60000
         Deform.apply(vehicle, deform)
         -- SetVehicleDamage modifie aussi les santés et peut casser des éléments :
         -- on ré-applique l'état d'usure enregistré.
@@ -113,6 +118,9 @@ RegisterNetEvent('qbx_persistence:client:apply', function(netId, token, propsJso
 
     if not DoesEntityExist(vehicle) or NetworkGetEntityOwner(vehicle) ~= cache.playerId then return end
     local correction = Apply.validatePosition(vehicle)
+    if Apply.suppressDamage[vehicle] then
+        Apply.suppressDamage[vehicle] = GetGameTimer() + 3000
+    end
     U.debug('apply netId=%s ok', netId)
     TriggerServerEvent('qbx_persistence:server:applied', netId, token, correction)
 end)

@@ -1,6 +1,6 @@
 # qbx_persistence — Plan d'architecture (Phase 1)
 
-> Statut : **en attente de validation**. Aucun code n'est écrit avant ton accord.
+> Statut : **validé** (réponses par défaut aux questions de la section 12). Implémenté en phases 2 à 8 ; écarts et détails dans le README.
 > Légende : `À VÉRIFIER` = point que je ne peux pas confirmer sans serveur réel.
 
 ---

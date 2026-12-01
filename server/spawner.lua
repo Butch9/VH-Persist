@@ -104,6 +104,10 @@ function Spawner.onApplied(rec, entity, correction)
     rec.applyToken, rec.applyOwner = nil, nil
     rec.applied = true
     rec.spawnState = 'live'
+    -- La déformation en jeu est une ré-application approximative de celle stockée :
+    -- tant qu'aucun NOUVEAU dégât n'est rapporté, on ne la ré-échantillonne pas
+    -- (sinon l'approximation dériverait à chaque cycle de respawn).
+    rec.deformPristine = true
     if not U.hasFlag(rec.flags, F.FROZEN) then FreezeEntityPosition(entity, false) end
     if correction then
         Store.setPosition(rec, correction.x, correction.y, correction.z, correction.h, rec.bucket)
@@ -171,8 +175,9 @@ function Spawner.despawn(rec)
         if rec.removed then return end
         if rec.propsHash == 0 and rec.entity == entity and DoesEntityExist(entity) then
             -- props jamais reçues (ex. persistance toute récente) : on garde l'entité
-            -- plutôt que de la faire réapparaître « nue » plus tard
+            -- plutôt que de la faire réapparaître « nue » plus tard ; nouvel essai dans 30 s
             rec.spawnState = 'live'
+            rec.despawnBackoff = GetGameTimer() + 30000
             return
         end
         if rec.entity == entity then

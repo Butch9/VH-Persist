@@ -468,6 +468,24 @@ R.advance(500)
 check('abandon : véhicule ancien envoyé en fourrière', Store.get(old.id) == nil and nAb >= 1, nAb)
 check('abandon : véhicule récent conservé', Store.get(recent.id) ~= nil)
 
+-- 22. Pas de dérive de la déformation après respawn
+local dr
+for _, rec in pairs(Store.records) do if rec.vehicleId then dr = rec break end end
+R.movePlayer(1, dr.x + 2.0, dr.y)
+R.advance(15000)
+local de = R.entities[dr.entity]
+-- simule un véhicule respawné (props + déformation appliquées)
+dr.deformPristine = true
+R.clientSends(1, 'qbx_persistence:server:snapshot', de.netId, 'exit',
+    { props = { plate = de.plate, model = de.model }, deform = '5,7,3|2:0.3:0:0' })
+R.advance(100)
+check('respawn : déformation ré-appliquée non ré-échantillonnée', (Store.getHeavy(dr.id).deform or '') ~= '5,7,3|2:0.3:0:0')
+R.advance(10000)
+R.clientSends(1, 'qbx_persistence:server:snapshot', de.netId, 'damage',
+    { props = { plate = de.plate, model = de.model }, deform = '5,7,3|2:0.3:0:0' })
+R.advance(100)
+check('respawn : nouveaux dégâts pris en compte', Store.getHeavy(dr.id).deform == '5,7,3|2:0.3:0:0')
+
 print(('Streamer : dernier tick %.3f ms, max %.3f ms, file max %d'):format(
     Streamer.stats.lastTickMs, Streamer.stats.maxTickMs, Streamer.stats.queuePeak))
 print(('%d tests OK, %d échec(s)'):format(passed, failed))

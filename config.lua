@@ -162,6 +162,9 @@ return {
         -- Entité supprimée par une autre ressource (/dv, nettoyage) alors que le véhicule
         -- est toujours « sorti » : 'respawn' (réapparaît) ou 'drop' (perd la persistance)
         externalDelete = 'respawn',
+        -- Délai (s) avant de lire l'état garage après la disparition d'une entité :
+        -- laisse le temps à qbx_garages/la fourrière d'écrire en base.
+        externalCheckDelay = 3,
     },
 
     Cache = {

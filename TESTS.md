@@ -235,3 +235,32 @@ print(json.encode(exports.qbx_persistence:GetPersistentVehicles('<citizenid>')))
 print(exports.qbx_persistence:ForceSave(id))                  -- true (dans un thread)
 print(exports.qbx_persistence:SetPersistent(veh, false))      -- true, id
 ```
+
+---
+
+## Phase 8 — Optimisation finale, profiling
+
+Hors jeu : `./tools/check.sh` → `OK` (luac, luacheck, locales, events, 17 tests unitaires, 79 scénarios).
+
+### 8.1 Profiling
+- ▶ `/pprofile` (en jeu ou console serveur).
+- ✔ 7 lignes : records/en jeu/file/spawns en cours ; streamer (dernier tick, pire tick, joueurs évalués) ;
+  sauvegarde (sales, dernier flush ms/véhicules/requêtes, échecs) ; snapshots ; cache LRU ; spawner ; sécurité.
+
+### 8.2 Charge réaliste (objectif < 0,5 ms serveur)
+- ▶ 3 zones × `/ploadtest 400` (1 200 véhicules), 10+ joueurs qui se déplacent (dont véhicules rapides).
+- ▶ `resmon 1` pendant 5 min. ✔ `qbx_persistence` serveur < 0,5 ms en moyenne ; pics brefs acceptables pendant l'arrivée dans une zone dense.
+- ▶ `/pprofile` → ✔ « pire tick » du streamer < 5 ms ; dernier flush < 50 ms.
+- ▶ Client au repos (à pied, sans overlay) : ✔ 0,00–0,02 ms.
+- ▶ Si au-dessus : `Streaming.tickInterval = 2000`, `maxPerPlayer = 60`, `spawnBudget = 3` ; refaire la mesure et noter les valeurs.
+
+### 8.3 Endurance
+- ▶ Laisser tourner 2 h avec des joueurs ; `/pprofile` toutes les 30 min.
+- ✔ Cache LRU ≤ `heavyMax` (+ épinglés), aucun échec de flush, « à sauver » revient à ~0 après chaque flush, pas de fuite (records stables hors ajouts).
+
+### 8.4 Restart complet en charge
+- ▶ Avec 1 200 véhicules : restart planifié txAdmin.
+- ✔ Démarrage : `1200 véhicule(s) persistant(s) chargé(s) en X ms` (X attendu < 500 ms) ; tous les véhicules retrouvés.
+
+### Récapitulatif à renvoyer après la session de test
+Pour chaque section : ✔ / ✘ + extrait de log ou capture F8/`resmon`/`/pprofile`. Joindre `config.lua` si modifié.

@@ -4,7 +4,7 @@
 ]]
 local config = require 'config'
 local Snapshot = require 'client.snapshot'
-require 'client.apply'
+local Apply = require 'client.apply'
 require 'client.menus'
 require 'client.debug'
 
@@ -57,6 +57,11 @@ AddEventHandler('gameEventTriggered', function(name, args)
     if name ~= 'CEventNetworkEntityDamage' then return end
     local victim = args[1]
     if not victim or pendingDamage[victim] or GetEntityType(victim) ~= 2 then return end
+    local suppressed = Apply.suppressDamage[victim]
+    if suppressed then
+        if GetGameTimer() < suppressed then return end
+        Apply.suppressDamage[victim] = nil
+    end
     if not Snapshot.isPersistent(victim) or NetworkGetEntityOwner(victim) ~= cache.playerId then return end
     pendingDamage[victim] = true
     SetTimeout(config.Save.damageDebounce, function()

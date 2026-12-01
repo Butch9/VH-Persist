@@ -383,7 +383,8 @@ local function liveMaintenance()
                 CreateThread(function() Saver.requestSnapshot(rec) end)
             end
 
-            if nearestPlayerD2(rec.x, rec.y, rec.bucket, despawnRing) > despawnR2 then
+            if (not rec.despawnBackoff or rec.despawnBackoff <= GetGameTimer())
+                and nearestPlayerD2(rec.x, rec.y, rec.bucket, despawnRing) > despawnR2 then
                 rec.spawnState = 'despawning'
                 CreateThread(function() Spawner.despawn(rec) end)
             end

@@ -107,11 +107,23 @@ end
 
 local flushing = false
 
+local doFlush
+
 --- Flush par lots (bloquant). En cas d'échec, les bits sont restaurés.
 function Saver.flush()
     if flushing then return false end
     if Saver.dirtyCount == 0 then return true end
     flushing = true
+    local ok, res = pcall(doFlush)
+    flushing = false
+    if not ok then
+        U.warn('flush : %s', tostring(res))
+        return false
+    end
+    return res
+end
+
+doFlush = function()
     local t0 = U.nowMs()
     local batches = collectBatches()
     local records, queries, allOk = 0, 0, true
@@ -137,7 +149,6 @@ function Saver.flush()
     st.flushes = st.flushes + 1
     st.lastFlushMs = U.nowMs() - t0
     st.lastFlushRecords, st.lastFlushQueries = records, queries
-    flushing = false
     if records > 0 then U.debug('flush : %d véhicule(s), %d requête(s) en %.1f ms', records, queries, st.lastFlushMs) end
     return allOk
 end
@@ -153,11 +164,7 @@ function Saver.start()
     CreateThread(function()
         while true do
             Wait(config.Save.flushInterval * 1000)
-            local ok, err = pcall(Saver.flush)
-            if not ok then
-                flushing = false
-                U.warn('flush : %s', tostring(err))
-            end
+            Saver.flush()
         end
     end)
 end
@@ -248,8 +255,10 @@ function Saver.ingest(src, rec, entity, reason, payload)
         bits = bits | D.PROPS | D.META
     end
 
-    -- Déformation : nil = non mesurée (inchangée), false = intacte, string = déformée
-    if payload.deform ~= nil then
+    -- Déformation : nil = non mesurée (inchangée), false = intacte, string = déformée.
+    -- Après un respawn, seule une mesure suivant de nouveaux dégâts est prise en compte.
+    if reason == 'damage' then rec.deformPristine = nil end
+    if payload.deform ~= nil and not rec.deformPristine then
         local deform, dwhy = Security.sanitizeDeform(payload.deform)
         if deform == nil then
             Security.strike(src, 'deform-invalid', ('véhicule %s : %s'):format(rec.id, tostring(dwhy)))

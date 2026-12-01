@@ -158,13 +158,11 @@ end
 -- Suppression d'une entité persistée par une autre ressource
 -- (rangement garage, fourrière, /dv, nettoyage…)
 -------------------------------------------------------------------------------
--- Délai avant de lire l'état garage : laisse le temps à qbx_garages d'écrire en base
-local EXTERNAL_CHECK_DELAY = 3000
-
 function Persist.onExternalRemoval(rec)
     Store.clearLive(rec)
     rec.spawnState = 'hold' -- ne pas respawn avant la vérification
-    SetTimeout(EXTERNAL_CHECK_DELAY, function()
+    -- délai : laisse le temps à qbx_garages / la fourrière d'écrire en base
+    SetTimeout(config.Policies.externalCheckDelay * 1000, function()
         if rec.removed then return end
         if rec.vehicleId and Bridge.garage.enabled then
             local state, citizenid = Bridge.garage.getState(rec.vehicleId)
