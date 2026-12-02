@@ -4,6 +4,39 @@ Format : une section par version (voir `version` dans `fxmanifest.lua`).
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure = changement incompatible
 (config, base, exports), mineure = fonctionnalité, correctif = bug.
 
+## 2.2.0 — 2026-12-02
+
+Axes d'amélioration restants après l'audit v2.
+
+### Ajouté
+- Validation complète de la configuration au démarrage (`server/configcheck.lua`) : types, bornes,
+  valeurs permises, cohérences, clés inconnues. Configuration invalide → toutes les erreurs listées,
+  ressource inactive (`GetStatus().error`). Tests : `tools/config_test.lua` (33).
+- Test du plafond global : joueurs bloqués ré-évalués dès qu'une place se libère.
+
+### Corrigé
+- Course anti-doublon : un véhicule sorti du garage (origine prouvée) dans la seconde où le streamer
+  faisait apparaître sa copie persistante était supprimé par le balayage. Le véhicule du garage gagne
+  désormais (copie persistante de moins de 15 s).
+- Tests de scénario instables (découpage du streamer calé sur le temps CPU réel) : l'horloge suit le
+  temps virtuel dans `tools/sim_test.lua` ; 10 exécutions sur 10 identiques.
+
+### Performances (resmon simulé, docs/RESMON.md)
+- Serveur au repos dans la cible : pire seconde 0,004 avec 64 joueurs (avant 0,010 à 0,016) et avec
+  trafic (avant 0,013 à 0,021) ; serveur vide 0,003 (avant 0,009).
+  - plafond global atteint : plus de tri de candidats inutile ;
+  - balayage anti-doublon limité aux plaques non persistantes suivies ;
+  - reconstruction de l'index anti-doublon toutes les 10 min, très étalée (et sans perdre les
+    véhicules créés pendant la reconstruction) ;
+  - vérification d'abandon plus étalée ; tranches du streamer plus fines (`sliceBudgetMs` 0.04).
+- Simulateur resmon reproductible : meilleur temps de 3 exécutions réparti par comptage
+  d'instructions (les pointes aléatoires de la machine ne faussent plus la « pire seconde ») ;
+  scénario de stress classé à part, toujours mesuré.
+
+### Modifié
+- `tools/sim_test.lua` découpé en 9 fichiers thématiques (`tools/sim_tests/`), même monde simulé.
+- La validation ad hoc des actions de `Policies` est remplacée par la validation globale.
+
 ## 2.1.0 — 2026-12-02
 
 Corrections de l'audit v2 (relecture approfondie) et vérifications supplémentaires.
@@ -45,6 +78,9 @@ Corrections de l'audit v2 (relecture approfondie) et vérifications supplémenta
 - `shared/locale.lua` : fonction interne renommée (ne masque plus `load`).
 
 ## 2.0.0 — 2026-12-02
+
+Commit `d3b95e5` : son message n'annonce que la documentation, mais il contient tout le code de
+cette version (note git ajoutée sur le commit, historique non réécrit).
 
 Corrections issues de l'audit du 2026-12-02. **Changement incompatible** : la config est
 découpée en deux fichiers (reporter vos réglages, voir « Migration » ci-dessous).

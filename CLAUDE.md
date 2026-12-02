@@ -25,6 +25,14 @@
 - `config/shared.lua` est envoyé aux clients : n'y mettre QUE ce dont le client a besoin.
   Tout seuil de sécurité, zone, réglage SQL ou staff va dans `config/server.lua`.
   Le test « config client sans section serveur » (tools/client_test.lua) le vérifie.
+- Tout nouveau réglage s'ajoute aussi au schéma de `server/configcheck.lua` (type, bornes) ;
+  `tools/config_test.lua` échoue sinon (« schéma complet »).
+
+## Tests de scénario
+- `tools/sim_test.lua` lance `tools/sim_tests/NN_*.lua` dans l'ordre, sur le même monde simulé.
+  Un nouveau scénario va dans le fichier de son thème ; ce qui est partagé passe par `ctx`.
+- Après une modification qui touche le streamer, la sauvegarde ou une boucle : `RESMON=1 ./tools/check.sh`
+  et mettre à jour le tableau de docs/RESMON.md.
 
 ## Contraintes du projet
 - Ressource privée, Qbox (qbx_core), ox_lib, oxmysql, Lua 5.4. Aucune autre dépendance sans accord.

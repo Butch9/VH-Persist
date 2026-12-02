@@ -415,3 +415,23 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 
 ### B.6 Charge
 - ▶ 30+ joueurs actifs : `/pprofile` → ✔ « plus ancien » de la file de snapshots reste sous ~10 s, « refusés » à 0.
+
+## Version 2.2.0 (2026-12-02)
+
+### C.1 Validation de la configuration
+- ▶ Mettre `spawnRadus = 150.0` (faute de frappe) dans `Streaming` et `water = 'delet'` dans `Policies`, redémarrer
+  → ✔ console : les deux erreurs listées (`clé inconnue « spawnRadus »`, `Policies.water : « delet » invalide`)
+  et « configuration invalide … INACTIF » ; aucun véhicule ne spawne, `/padmin` ne répond pas.
+- ▶ Corriger, redémarrer → ✔ démarrage normal, `/pcheck` sans anomalie.
+
+### C.2 Plafond global
+- ▶ `Streaming.maxSpawned` bas (ex. 30), 3 joueurs dans 3 parkings remplis → ✔ jamais plus de 30 véhicules en jeu.
+- ▶ Un des joueurs s'éloigne (ses véhicules disparaissent) → ✔ les autres voient de nouveaux véhicules apparaître en quelques secondes.
+
+### C.3 Course sortie de garage
+- ▶ Véhicule persistant « en données » ; se placer à ~120 m et le sortir de la fourrière (qbx_garages) en s'approchant aussitôt
+  → ✔ un seul véhicule à l'arrivée (celui du garage), log « sorti du garage pendant son spawn » si la course a eu lieu.
+
+### C.4 Resmon réel (référence : docs/RESMON.md)
+- ▶ Serveur avec 40+ joueurs, majoritairement immobiles (RP) : `resmon` → ✔ `qbx_persistence` affiche `0.00` côté serveur la plupart du temps, pics ≤ `0.02`.
+- ▶ Noter les valeurs observées dans docs/RESMON.md (colonne « en jeu ») pour comparer au simulateur.

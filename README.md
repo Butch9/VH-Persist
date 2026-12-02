@@ -115,6 +115,8 @@ Tout se règle dans deux fichiers entièrement commentés en français :
 | `Security` | distances, taille max des props, rate limits, seuil d'alerte |
 | `Permissions`, `Commands`, `Admin`, `LoadTest`, `Logs` | ACE, noms des commandes, panneau, test de charge, webhook |
 
+**Validation au démarrage.** Toute la configuration est vérifiée avant le chargement du reste (`server/configcheck.lua`) : types, bornes, valeurs permises, cohérences (rayon de despawn > rayon de spawn + 20 m, `Chunks.size` ≥ `despawnRadius`, commandes distinctes…) et **clés inconnues** (une faute de frappe comme `spawnRadus` est signalée au lieu d'être ignorée). En cas d'erreur, toutes les erreurs sont listées d'un coup dans la console et la ressource reste **inactive** (`GetStatus().error`). Ajouter un réglage = l'ajouter aussi au schéma de `server/configcheck.lua` (un test le vérifie).
+
 **Réglages courants**
 - Spawn plus tôt ou plus tard : `Streaming.spawnRadius` et `despawnRadius`. Gardez au moins 30–50 m d'écart, et `Chunks.size >= despawnRadius`.
 - Moins de charge serveur : augmenter `Streaming.tickInterval` (2000), réduire `maxSpawned` et `maxPerPlayer`.
@@ -255,7 +257,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - **Anti-dupe** :
   - l'état garage est revérifié avant chaque spawn ;
   - un véhicule rangé ou en fourrière perd sa persistance ;
-  - un véhicule persistant **en jeu** n'est **jamais** remplacé : qbx_garages refuse de sortir un véhicule dont la plaque est déjà sur la map, donc toute autre entité avec cette plaque est une copie. Elle est supprimée (`AntiDupe.duplicates`) ; si un client l'a créée, il reçoit un avertissement de sécurité ;
+  - un véhicule persistant **en jeu** n'est **jamais** remplacé : qbx_garages refuse de sortir un véhicule dont la plaque est déjà sur la map, donc toute autre entité avec cette plaque est une copie. Elle est supprimée (`AntiDupe.duplicates`) ; si un client l'a créée, il reçoit un avertissement de sécurité. Seule exception, la course : si le garage sort le véhicule (origine prouvée) pendant que le streamer fait apparaître sa copie persistante (moins de 15 s), le véhicule du garage gagne ;
   - un véhicule persistant **en données** (pas en jeu) n'est repris par une autre entité (sortie de fourrière…) que si son origine est **prouvée** : créée par le serveur ET porteuse de la statebag serveur `vehicleid` posée par qbx_garages pour ce véhicule (`AntiDupe.requireGarageProof`). Sinon rien n'est supprimé ni transféré, le spawn est reporté et l'incident journalisé ;
   - une copie doit être du même modèle, véhicule staff compris ;
   - une plaque clonée sur un autre modèle est refusée.
@@ -387,10 +389,11 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Lint | `luacheck` + `.luacheckrc` | variables, portée ; chaque natif utilisé est listé après relecture, un natif inconnu ou mal orthographié déclenche un avertissement |
 | Cohérence | `tools/check.sh` | locales FR/EN identiques et complètes, events/callbacks émis ↔ enregistrés |
 | Statique | `tools/static_check.lua` | chaque clé de config lue existe (le client ne lit que `config/shared.lua`), chaque event réseau a sa garde `ready` et son rate limit avant tout travail, motifs interdits (code dynamique, shell, diffusion à tous les clients…) |
+| Configuration | `tools/config_test.lua` | config livrée valide, 26 erreurs typiques détectées (type, borne, valeur permise, clé inconnue, incohérence), schéma complet, ressource inerte si la config est invalide (33 tests) |
 | Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, empreinte rapide, index spatial, compteurs par chunk, LRU (29 tests) |
-| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports, audit de sécurité (eau falsifiée ou entité disparue, copies de plaque en jeu / en données / staff, demandes croisées, corrections NaN, spam de logs, webhook), points d'entrée avant démarrage, arrêt et erreur pendant un flush, ré-adoption, équité de la file, **fuzz réseau** (3 000 envois hostiles ou presque valides), autodiagnostic après chaque groupe (164 scénarios) |
+| Serveur simulé | `tools/sim_test.lua` → `tools/sim_tests/00_demarrage.lua` … `08_audit_v2.lua` (un fichier par thème, exécutés dans l'ordre sur le même monde simulé) | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports, audit de sécurité (eau falsifiée ou entité disparue, copies de plaque en jeu / en données / staff, demandes croisées, corrections NaN, spam de logs, webhook), points d'entrée avant démarrage, arrêt et erreur pendant un flush, ré-adoption, équité de la file, **fuzz réseau** (3 000 envois hostiles ou presque valides), plafond global atteint puis libéré, course sortie de garage / spawn, autodiagnostic après chaque groupe. Déterministe : le découpage du streamer suit le temps virtuel (170 scénarios) |
 | Client simulé | `tools/client_test.lua` | application des props, position (sous la map / eau / pont), déformation (format compatible avec le validateur serveur, réapplication), snapshots (sortie, moteur, dégâts, demande), menus, overlay, aucun thread au repos, config client sans réglage serveur (61 tests) |
-| Resmon simulé | `tools/resmon_sim.lua` | coût CPU par image dans 13 scénarios serveur/client, comparé aux cibles (voir docs/RESMON.md). Lancé par `RESMON=1 ./tools/check.sh` (≈ 5 min) |
+| Resmon simulé | `tools/resmon_sim.lua` | coût CPU par image dans 14 scénarios serveur/client, comparé aux cibles. Mesure reproductible (meilleur temps de 3 exécutions réparti par comptage d'instructions, voir docs/RESMON.md). Lancé par `RESMON=1 ./tools/check.sh` (≈ 10 min) |
 | Fuzz | `tools/fuzz_test.lua [graine]` | JSON canonique (aller-retour, ordre des clés), assainissement des props et de la déformation, corrections de position (NaN, infinis), texte des logs, sur des milliers d'entrées aléatoires et hostiles (5 graines) |
 | SQL réel | `tools/db_test.lua` | requêtes réelles contre MariaDB : installation idempotente, index, lots, rollback, adaptateur garage sur le schéma `player_vehicles` de qbx_vehicles, clé étrangère optionnelle, injection, position invalide jamais écrite, isolation d'une vraie erreur SQL dans un lot, mise de côté, suppressions rejouées (71 tests). Ignoré si aucun MariaDB local ; utilise une base dont le nom contient `test` |
 
@@ -416,6 +419,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 
 | Symptôme | Piste |
 |---|---|
+| `config : …` puis « configuration invalide … INACTIF » | corriger chaque ligne signalée dans `config/shared.lua` ou `config/server.lua` (toutes sont listées), puis `restart qbx_persistence` |
 | Rien ne réapparaît | `Debug = true` ; vérifier `N véhicule(s) persistant(s) chargé(s)` au démarrage ; `/pdebug` pour voir les états |
 | `apply … échec, nouvel essai` en boucle | le client propriétaire ne reçoit ou n'applique pas les props : erreurs F8, version d'ox_lib, `applyTimeout` |
 | Véhicule « nu » (sans mods) | le snapshot initial n'a jamais été reçu : rester près du véhicule après `/persist` ; vérifier les logs `security` (props rejetées) |
