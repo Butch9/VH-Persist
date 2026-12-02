@@ -3,6 +3,19 @@
 ]]
 local config = require 'config.server'
 local U = require 'shared.utils'
+
+-- Configuration validée AVANT de charger le reste : une valeur invalide ou une clé mal
+-- orthographiée arrête tout, avec la liste complète des erreurs (server/configcheck.lua).
+local configErrors = require('server.configcheck').run(config)
+if #configErrors > 0 then
+    for i = 1, #configErrors do U.warn('config : %s', configErrors[i]) end
+    U.warn('configuration invalide (%d erreur(s)) : qbx_persistence est INACTIF. Corrigez puis redémarrez la ressource.', #configErrors)
+    local status = { ready = false, error = ('configuration invalide : %s'):format(configErrors[1]), configErrors = configErrors }
+    exports('GetStatus', function() return status end)
+    exports('SelfCheck', function() return false, #configErrors, configErrors end)
+    return { configErrors = configErrors }
+end
+
 local Store = require 'server.store'
 local DB = require 'server.db'
 local Bridge = require 'bridge.server'

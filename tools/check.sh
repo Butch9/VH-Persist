@@ -61,8 +61,12 @@ sys.exit(0 if ok else 1)
 PY
 
 echo "== contrôles statiques (config lue, gardes réseau, motifs interdits)"
-lua5.4 tools/static_check.lua | tail -2 || fail=1
-lua5.4 tools/static_check.lua >/dev/null 2>&1 || { lua5.4 tools/static_check.lua; fail=1; }
+out=$(lua5.4 tools/static_check.lua 2>&1) || fail=1
+echo "$out" | tail -2
+
+echo "== validation de la configuration"
+out=$(lua5.4 tools/config_test.lua 2>&1) || { fail=1; echo "$out" | grep -v '^.5\[qbx'; }
+echo "$out" | tail -1
 
 echo "== tests unitaires"
 lua5.4 tools/test_pure.lua || fail=1
@@ -86,7 +90,7 @@ else
 fi
 
 if [ "${RESMON:-0}" = "1" ]; then
-    echo "== resmon simulé (3 exécutions par scénario)"
+    echo "== resmon simulé (3 exécutions + 1 comptage d'instructions par scénario)"
     lua5.4 tools/resmon_sim.lua | tail -15
 fi
 
