@@ -4,6 +4,46 @@ Format : une section par version (voir `version` dans `fxmanifest.lua`).
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure = changement incompatible
 (config, base, exports), mineure = fonctionnalité, correctif = bug.
 
+## 2.1.0 — 2026-12-02
+
+Corrections de l'audit v2 (relecture approfondie) et vérifications supplémentaires.
+
+### Sécurité
+- Anti-doublon : un véhicule persistant **en jeu** n'est plus jamais remplacé (ni par le balayage
+  périodique, ni par `candidate`, ni par un export). Toute copie est supprimée (`AntiDupe.duplicates`).
+- Reprise d'un véhicule « en données » seulement avec une **preuve d'origine** : entité créée par le
+  serveur portant la statebag serveur `vehicleid` de qbx_garages (`AntiDupe.requireGarageProof`).
+  La protection ne dépend plus d'un natif non vérifié.
+- Copie d'un véhicule staff : contrôle de modèle (autre modèle refusé).
+- Politique « eau » / « détruit » : rien n'est appliqué si l'entité a disparu pendant le délai.
+- Correction de position : écart vertical limité à 50 m.
+- Candidat issu du trafic PNJ : ignoré sans requête SQL.
+
+### Robustesse
+- Aucun point d'entrée (events, callbacks, exports, commandes) ne travaille avant la fin du
+  démarrage (`not_ready`).
+- Arrêt pendant un flush : les écritures en cours sont suivies (`inflight`) et renvoyées par le
+  flush d'arrêt ; une erreur Lua pendant un flush restaure les changements.
+- txAdmin `serverShuttingDown` : envoi immédiat si un flush est déjà en cours.
+- Position invalide jamais envoyée à SQL (métadonnées écartées + alerte `save:invalid`).
+- Ré-adoption au démarrage : véhicule dégelé ; une entité dont les props n'ont jamais été
+  appliquées est supprimée puis recréée proprement ; une entité déjà suivie n'est jamais supprimée.
+- File de snapshots : 10 en file max par joueur, débit relevé à 6/s au-delà de 40 en file,
+  attente mesurée (`/pprofile`, `GetStatus().snapshotWaitMs`).
+
+### Ajouté
+- Autodiagnostic `server/diagnostics.lua` : `/pcheck` et export `SelfCheck()` (index, compteurs,
+  entités, statebags, positions, sauvegarde).
+- `tools/static_check.lua` (dans `check.sh`) : clés de config lues existantes (client : config
+  partagée seulement), garde `ready` + rate limit sur chaque event réseau, motifs interdits.
+- Tests : fuzz réseau (3 000 envois), points d'entrée avant démarrage, arrêt / erreur pendant un
+  flush, ré-adoption, équité de la file, copies en jeu / en données / staff, autodiagnostic après
+  chaque groupe de scénarios ; SQL : vraie erreur SQL isolée dans un lot.
+
+### Modifié
+- `AntiDupe.clientCopies` (2.0.0) remplacé par `AntiDupe.duplicates` et `AntiDupe.requireGarageProof`.
+- `shared/locale.lua` : fonction interne renommée (ne masque plus `load`).
+
 ## 2.0.0 — 2026-12-02
 
 Corrections issues de l'audit du 2026-12-02. **Changement incompatible** : la config est

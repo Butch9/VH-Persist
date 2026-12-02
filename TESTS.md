@@ -391,3 +391,27 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 ### A.5 Sauvegarde
 - ▶ Pendant un flush, rendre une écriture impossible (ex. `ALTER TABLE persist_vehicles MODIFY z FLOAT UNSIGNED` sur une base de TEST avec un véhicule à z négatif) → ✔ les autres véhicules sont sauvés, alerte `save:failed` après 3 essais.
 - ▶ `stop qbx_persistence` avec des véhicules modifiés → ✔ « arrêt : N transaction(s) de sauvegarde envoyée(s) », positions retrouvées au redémarrage.
+
+## Version 2.1.0 : audit v2 (2026-12-02)
+
+### B.1 Autodiagnostic
+- ▶ Après le démarrage, puis après 1 h de jeu chargé : `/pcheck` → ✔ « autodiagnostic : aucune anomalie ».
+- ▶ Console serveur : `pcheck` → ✔ même résultat.
+
+### B.2 Démarrage
+- ▶ Pendant les premières secondes du démarrage, `/persist` dans un véhicule → ✔ « la persistance n'a pas fini de démarrer ». Quelques secondes plus tard → ✔ fonctionne.
+
+### B.3 Copies de plaque
+- ▶ Véhicule persistant **en jeu**. Créer (menu de spawn client / executor de test) un véhicule de même modèle et même plaque → ✔ la copie disparaît en ≤ 20 s, l'original garde sa place et ses mods, log `anti-dupe`.
+- ▶ Véhicule persistant **en données** (aucun joueur à côté). Le sortir de la fourrière avec qbx_garages → ✔ persistance transférée au véhicule sorti (log « persistance transférée »), pas de doublon quand on revient à l'emplacement d'origine.
+- ▶ Même chose avec un véhicule créé par un autre script serveur sans statebag `vehicleid` → ✔ log « copie non prouvée … spawn reporté », rien n'est supprimé.
+
+### B.4 Eau
+- ▶ Couler un véhicule au port puis s'éloigner immédiatement (despawn avant 30 s) → ✔ pas de fourrière ; revenir → le véhicule réapparaît, la politique se réévalue.
+
+### B.5 Arrêt
+- ▶ Modifier 20 véhicules, attendre le début d'un flush (`Debug = true` : « flush : … ») et faire `stop qbx_persistence` pendant ce flush → ✔ après `start`, toutes les modifications sont là.
+- ▶ `restart qbx_persistence` pendant que des véhicules apparaissent → ✔ aucun véhicule gelé ou « nu » après le redémarrage.
+
+### B.6 Charge
+- ▶ 30+ joueurs actifs : `/pprofile` → ✔ « plus ancien » de la file de snapshots reste sous ~10 s, « refusés » à 0.

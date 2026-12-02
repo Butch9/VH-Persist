@@ -106,9 +106,9 @@ Tout se règle dans deux fichiers entièrement commentés en français :
 | `Keys`, `Database` | remise des clés au respawn ; installation auto des tables |
 | `Chunks` | taille des chunks, grille fine (cellules de 50 m) pour l'évaluation des joueurs en mouvement |
 | `Streaming` | rayons de spawn/despawn, intervalles, budgets, plafonds, timeouts |
-| `Save` | auto-persistance, intervalle de flush, déclencheurs client |
+| `Save` | auto-persistance, intervalle de flush, déclencheurs client, débit et équité de la file de snapshots |
 | `Deformation` | grille d'échantillonnage, compression, réglages de réapplication |
-| `AntiDupe` | types de population ignorés par le suivi des plaques (trafic PNJ) ; sort des clones de plaque créés par un client (`clientCopies`) |
+| `AntiDupe` | types de population ignorés (trafic PNJ) ; sort des copies d'un véhicule en jeu (`duplicates`) ; preuve d'origine exigée pour reprendre un véhicule « en données » (`requireGarageProof`) |
 | `Exclusions` | buckets, plages de buckets et zones (altitude, boîte, sphère) sans persistance : shells, intérieurs |
 | `Policies` | détruit / eau (confirmée par la position serveur : `waterMaxZ`, `waterZones`) / abandon / suppression externe, prix fourrière |
 | `Cache` | taille du cache LRU des données lourdes |
@@ -132,7 +132,8 @@ Tout se règle dans deux fichiers entièrement commentés en français :
 | `/pspawn` | staff | spawn : modèle, type, persistant, verrouillé, gelé, invincible |
 | `/padmin` | staff | panneau : véhicules du chunk ou des 9 chunks, TP, GPS, gel, verrou, fourrière, retrait, suppression |
 | `/pdebug` | staff | overlay : bordures de chunk, état de chaque véhicule, compteurs |
-| `/pprofile` | staff / console | statistiques (entités, file, véhicules à sauver, durée du dernier flush, cache…) |
+| `/pprofile` | staff / console | statistiques (entités, file, attente de la file de snapshots, véhicules à sauver, durée du dernier flush, cache…) |
+| `/pcheck` | staff / console | autodiagnostic : vérifie la cohérence de tout l'état en mémoire (index, compteurs, entités, statebags, positions, sauvegarde). « aucune anomalie » attendu |
 | `/ploadtest <n>` / `clear` | staff | génère *n* véhicules de test autour de soi / les supprime |
 
 Toutes les actions staff sont journalisées (`lib.logger`, console, webhook Discord optionnel).
@@ -161,10 +162,14 @@ local saved = exports.qbx_persistence:ForceSave(persistentId)
 local rec = exports.qbx_persistence:GetRecord(persistentId)
 
 -- État de la ressource (monitoring) : { ready, error, vehicles, live, dirty, flushFailures,
--- quarantined, pendingDeletes, snapshotQueue, startedAt }. ready = false → la ressource est inactive.
+-- quarantined, pendingDeletes, snapshotQueue, snapshotWaitMs, startedAt }. ready = false → inactive.
 local status = exports.qbx_persistence:GetStatus()
+
+-- Autodiagnostic (même contrôle que /pcheck) : ok, nombre d'anomalies, { anomalies (20 max) }
+local ok, total, problems = exports.qbx_persistence:SelfCheck()
 ```
-Codes d'erreur de `SetPersistent` : `invalid_entity`, `already_persistent`, `excluded_zone`, `invalid_plate`, `busy`, `plate_conflict`, `model_mismatch`, `db_error`, `not_persistent`, `error`.
+Codes d'erreur de `SetPersistent` : `invalid_entity`, `already_persistent`, `excluded_zone`, `invalid_plate`, `busy`, `plate_conflict`, `model_mismatch`, `unproven_origin`, `not_ready`, `db_error`, `not_persistent`, `error`.
+Avant la fin du démarrage, tous les points d'entrée (events, callbacks, exports, commandes) refusent le travail (`not_ready`).
 
 ### Client
 ```lua
@@ -243,13 +248,16 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - **Serveur autoritaire.** Seuls 3 events réseau existent (`server:snapshot`, `server:applied`, `server:candidate`). Aucun ne permet de spawner, déplacer ou supprimer un véhicule. Les callbacks staff revérifient l'ACE à chaque appel.
 - **Validation** : netId, `persistentId` (statebag ↔ index serveur), émetteur propriétaire réseau ou conducteur, distance, plaque et modèle (comparés au record **et** à l'entité réelle), jeton d'application, correction de position (nombres finis, 50 m, altitude plausible), réponse à une demande serveur liée au véhicule demandé.
 - **Assainissement des props** : liste blanche typée et bornée (mods −1..255, couleurs, santés −4000..1000, carburant, extras, vitres/portes/pneus…). Les clés inconnues ne sont gardées que si ce sont de petits scalaires. Taille JSON maximale de 16 Ko. Les déformations sont validées strictement (grille, index, bornes, taille).
+- **Démarrage** : tant que `ready` est faux, aucun point d'entrée ne fait de travail.
 - **Rate limiting** par seau à jetons, par joueur et par point d'entrée, appliqué **avant** toute journalisation (un envoi mal formé ou un non-staff qui spamme ne peut pas inonder les logs). Au plus 10 lignes de sécurité par joueur et par 5 minutes, puis une seule alerte (log + webhook).
 - **Logs** : texte venant d'un client (nom, clés de props) nettoyé et tronqué ; webhook avec mentions désactivées (`allowed_mentions`), file plafonnée à 200 messages.
 - **Politiques** : « détruit » et « dans l'eau » ne sont appliqués que si le serveur le confirme (santé du moteur ; position sous le niveau de la mer ou dans une `waterZone`). Un client ne peut pas faire partir le véhicule d'un autre joueur en fourrière.
 - **Anti-dupe** :
   - l'état garage est revérifié avant chaque spawn ;
   - un véhicule rangé ou en fourrière perd sa persistance ;
-  - si un véhicule non persistant portant la même plaque est déjà en jeu : une copie **créée par le serveur** (garage) gagne ; une copie **créée par un client** (executor) est un clone, elle ne remplace jamais le vrai véhicule, est supprimée (`AntiDupe.clientCopies`) et signalée ;
+  - un véhicule persistant **en jeu** n'est **jamais** remplacé : qbx_garages refuse de sortir un véhicule dont la plaque est déjà sur la map, donc toute autre entité avec cette plaque est une copie. Elle est supprimée (`AntiDupe.duplicates`) ; si un client l'a créée, il reçoit un avertissement de sécurité ;
+  - un véhicule persistant **en données** (pas en jeu) n'est repris par une autre entité (sortie de fourrière…) que si son origine est **prouvée** : créée par le serveur ET porteuse de la statebag serveur `vehicleid` posée par qbx_garages pour ce véhicule (`AntiDupe.requireGarageProof`). Sinon rien n'est supprimé ni transféré, le spawn est reporté et l'incident journalisé ;
+  - une copie doit être du même modèle, véhicule staff compris ;
   - une plaque clonée sur un autre modèle est refusée.
 - **Incohérences** journalisées : plaque modifiée, modèle différent, véhicule téléporté (plus de 250 m en un tick).
 - **Statebags** : `set sv_stateBagStrictMode true` empêche les clients d'écrire les statebags d'entité. La ressource ne s'en sert pas pour sa sécurité (chaque statebag est recoupé avec l'index serveur), mais c'est une bonne protection générale. À tester avec vos autres scripts avant de l'activer (voir checklist).
@@ -301,7 +309,8 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Webhook | Convar serveur `set` | jamais écrit dans un fichier de la ressource |
 | Permissions | `lib.addCommand restricted` + ACE `qbx_persistence.staff` | ACE natif, compatible avec les permissions Qbox |
 | Hash de modèle / de props | Normalisés en entier signé 32 bits | les natifs peuvent renvoyer la forme signée ou non signée ; colonnes `INT` signées |
-| Échec d'écriture | Lot rejoué véhicule par véhicule ; 3 échecs → mis de côté 10 min + alerte ; suppression en échec rejouée | un enregistrement fautif ne bloque plus les autres |
+| Échec d'écriture | Position invalide jamais envoyée à SQL ; lot en échec rejoué véhicule par véhicule ; 3 échecs → mis de côté 10 min + alerte ; suppression en échec rejouée ; écritures en cours suivies (`inflight`) : un arrêt ou une erreur pendant un flush ne perd rien | un enregistrement fautif ne bloque plus les autres, aucune perte à l'arrêt |
+| File de snapshots | 2 modifiés/s (pas de pic resmon), relevé à 6/s au-delà de 40 en file ; 10 en file max par joueur | débit faible au repos, pas de retard en charge, un joueur ne peut pas monopoliser la file |
 | Démarrage | Protégé : une erreur rend la ressource inactive avec un message clair (`GetStatus().ready = false`) ; purge annulée si > 50 % (et > 10) des véhicules joueurs ne sont plus « sortis » | évite une ressource à moitié démarrée et une purge de masse sur une requête garage cassée |
 | Ressource | À la racine du dépôt | validé en phase 1 |
 | Trafic PNJ | Jamais persistant automatiquement ; plaques non suivies par l'anti-doublon (types de population 1–5) | un véhicule du trafic n'est jamais un véhicule de garage ; évite des centaines de lectures par minute |
@@ -342,7 +351,9 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - [ ] `GetVehicleType` serveur sur une entité existante (chaîne `automobile`, `bike`…).
 - [ ] Épave : `GetVehicleEngineHealth` ≈ −4000 ou `GetEntityHealth` = 0 côté serveur après une explosion.
 - [ ] `CreateVehicleServerSetter` avec un modèle inexistant : le client filtre déjà avec `IsModelInCdimage`.
-- [ ] `NetworkGetFirstEntityOwner` : renvoie −1 (ou 0) pour un véhicule créé par le serveur (garage, `/pspawn`) et l'id du joueur pour un véhicule créé côté client. Sinon les clones de plaque ne sont pas reconnus (le vrai véhicule reste néanmoins protégé dans le chemin `candidate`).
+- [ ] `NetworkGetFirstEntityOwner` : renvoie −1 (ou 0) pour un véhicule créé par le serveur (garage, `/pspawn`) et l'id du joueur pour un véhicule créé côté client. Sert à désigner le tricheur ; la protection elle-même n'en dépend pas (un véhicule en jeu n'est jamais remplacé, une reprise exige la preuve du garage).
+- [ ] qbx_garages pose bien la statebag serveur `vehicleid` sur le véhicule sorti (`server/spawn-vehicle.lua`) et refuse une sortie de fourrière si la plaque est déjà sur la map (`FindPlateOnServer`).
+- [ ] `/pcheck` → « aucune anomalie » après 1 h de jeu chargé.
 - [ ] Eau : position z d'un véhicule coulé au port (doit être ≤ `Policies.waterMaxZ`) ; déclarer les lacs dans `Policies.waterZones`.
 - [ ] `GetEntityPopulationType` côté serveur : le trafic PNJ doit renvoyer 1 à 5, les véhicules de scripts (garages) 7.
   Vérifier avec `/pprofile` → « véhicules PNJ ignorés (anti-dupe) » qui augmente avec le trafic.
@@ -375,12 +386,13 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Syntaxe | `luac5.4 -p` | tous les fichiers Lua |
 | Lint | `luacheck` + `.luacheckrc` | variables, portée ; chaque natif utilisé est listé après relecture, un natif inconnu ou mal orthographié déclenche un avertissement |
 | Cohérence | `tools/check.sh` | locales FR/EN identiques et complètes, events/callbacks émis ↔ enregistrés |
+| Statique | `tools/static_check.lua` | chaque clé de config lue existe (le client ne lit que `config/shared.lua`), chaque event réseau a sa garde `ready` et son rate limit avant tout travail, motifs interdits (code dynamique, shell, diffusion à tous les clients…) |
 | Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, empreinte rapide, index spatial, compteurs par chunk, LRU (29 tests) |
-| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports, audit de sécurité (eau falsifiée, clone de plaque, demandes croisées, corrections NaN, spam de logs, webhook), démarrage (139 scénarios) |
+| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports, audit de sécurité (eau falsifiée ou entité disparue, copies de plaque en jeu / en données / staff, demandes croisées, corrections NaN, spam de logs, webhook), points d'entrée avant démarrage, arrêt et erreur pendant un flush, ré-adoption, équité de la file, **fuzz réseau** (3 000 envois hostiles ou presque valides), autodiagnostic après chaque groupe (164 scénarios) |
 | Client simulé | `tools/client_test.lua` | application des props, position (sous la map / eau / pont), déformation (format compatible avec le validateur serveur, réapplication), snapshots (sortie, moteur, dégâts, demande), menus, overlay, aucun thread au repos, config client sans réglage serveur (61 tests) |
 | Resmon simulé | `tools/resmon_sim.lua` | coût CPU par image dans 13 scénarios serveur/client, comparé aux cibles (voir docs/RESMON.md). Lancé par `RESMON=1 ./tools/check.sh` (≈ 5 min) |
 | Fuzz | `tools/fuzz_test.lua [graine]` | JSON canonique (aller-retour, ordre des clés), assainissement des props et de la déformation, corrections de position (NaN, infinis), texte des logs, sur des milliers d'entrées aléatoires et hostiles (5 graines) |
-| SQL réel | `tools/db_test.lua` | requêtes réelles contre MariaDB : installation idempotente, index, lots, rollback, adaptateur garage sur le schéma `player_vehicles` de qbx_vehicles, clé étrangère optionnelle, injection, isolation d'un enregistrement fautif (z NaN / infini / hors plage), mise de côté, suppressions rejouées (61 tests). Ignoré si aucun MariaDB local ; utilise une base dont le nom contient `test` |
+| SQL réel | `tools/db_test.lua` | requêtes réelles contre MariaDB : installation idempotente, index, lots, rollback, adaptateur garage sur le schéma `player_vehicles` de qbx_vehicles, clé étrangère optionnelle, injection, position invalide jamais écrite, isolation d'une vraie erreur SQL dans un lot, mise de côté, suppressions rejouées (71 tests). Ignoré si aucun MariaDB local ; utilise une base dont le nom contient `test` |
 
 **Vérification automatique** : `.github/workflows/check.yml` lance `./tools/check.sh` à chaque push sur `main` et chaque pull request, sur MariaDB 10.6 et 10.11 (jeton en lecture seule, action épinglée par SHA, luacheck en version fixe). Un push qui casse un test apparaît en rouge sur GitHub. Pour qu'un rouge **bloque** un push, activer une règle de protection de branche sur `main` (Settings → Branches) exigeant ce check.
 
@@ -412,6 +424,8 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Doublons | vérifier l'ordre « ranger » de qbx_garages (checklist) et les logs `anti-dupe` |
 | Un véhicule perd sa persistance sans raison | log `exclusion … entré dans « zone »` : zone ou bucket exclu trop large dans `Config.Exclusions` |
 | `resmon` élevé | `/pprofile` : regarder le pire tick du streamer, la file et le flush ; augmenter `tickInterval`, réduire les plafonds |
+| `/pcheck` signale des anomalies | noter les lignes et `/pprofile`, redémarrer la ressource (l'état est reconstruit depuis la base) ; signaler le cas : c'est un bug |
+| `anti-dupe … copie non prouvée … spawn reporté` | une autre ressource a créé un véhicule avec la plaque d'un véhicule persistant : vérifier qu'il vient bien de qbx_garages (statebag `vehicleid`) ou mettre `AntiDupe.requireGarageProof = false` |
 | `démarrage interrompu` / ressource inactive | message juste au-dessus dans la console (base, `Config.Garage`…) ; `GetStatus().error` ; corriger puis `restart qbx_persistence` |
 | `boot:alert … purge annulée` | la table des garages dit que la plupart des véhicules ne sont plus « sortis » : vérifier `Config.Garage` (table, colonnes, valeurs de `state`). Rien n'a été supprimé |
 | `save:failed … mis de côté` | un véhicule n'arrive pas à s'écrire en base (valeur invalide, contrainte) : erreur oxmysql dans la console ; il est retenté toutes les 10 min sans bloquer les autres |
