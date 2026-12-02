@@ -20,11 +20,11 @@ read_globals = {
     -- ox_lib / oxmysql
     'lib', 'cache', 'MySQL',
     -- natifs serveur
-    'GetPlayers', 'GetPlayerPed', 'GetPlayerName', 'GetPlayerRoutingBucket', 'IsPlayerAceAllowed',
+    'GetPlayers', 'GetPlayerPed', 'GetPlayerName', 'GetPlayerRoutingBucket', 'IsPlayerAceAllowed', 'IsPrincipalAceAllowed',
     'CreateVehicleServerSetter', 'SetEntityOrphanMode', 'SetEntityRoutingBucket', 'GetEntityRoutingBucket',
     'GetAllVehicles', 'GetVehicleType', 'GetVehicleDoorLockStatus', 'GetVehicleEngineHealth',
     'GetVehicleBodyHealth', 'GetVehiclePetrolTankHealth', 'GetEntityVelocity', 'GetEntityHealth',
-    'NetworkGetEntityOwner', 'NetworkGetEntityFromNetworkId', 'NetworkGetNetworkIdFromEntity',
+    'NetworkGetEntityOwner', 'NetworkGetFirstEntityOwner', 'NetworkGetEntityFromNetworkId', 'NetworkGetNetworkIdFromEntity',
     -- natifs communs
     'DoesEntityExist', 'DeleteEntity', 'FreezeEntityPosition', 'GetEntityCoords', 'GetEntityHeading',
     'GetEntityModel', 'GetEntityType', 'GetPedInVehicleSeat', 'GetVehiclePedIsIn',

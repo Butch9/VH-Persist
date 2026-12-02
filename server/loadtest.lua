@@ -3,7 +3,7 @@
     sur une grille centrée sur le joueur (le streaming les fait apparaître).
     /ploadtest clear supprime tous les véhicules de test (flag TEST).
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local L = require 'shared.locale'
 local Store = require 'server.store'
@@ -14,7 +14,7 @@ local Exclusions = require 'server.exclusions'
 
 local F = Store.F
 local EMPTY_PROPS = U.canonicalJson({ p = {}, x = {} })
-local EMPTY_HASH = GetHashKey(EMPTY_PROPS)
+local EMPTY_HASH = U.toSigned32(GetHashKey(EMPTY_PROPS))
 
 local notify = Bridge.framework.notify
 

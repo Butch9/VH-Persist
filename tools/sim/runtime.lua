@@ -153,6 +153,7 @@ function GetPlayerPed(src) local p = R.players[tonumber(src)] return p and p.ped
 function GetPlayerName(src) return 'joueur' .. tostring(src) end
 function GetPlayerRoutingBucket(src) local p = R.players[src] return p and p.bucket or 0 end
 function IsPlayerAceAllowed() return true end
+function IsPrincipalAceAllowed() return false end
 
 function DoesEntityExist(h) return R.entities[h] ~= nil end
 function GetEntityCoords(h) local e = R.entities[h] return e and vector3(e.x, e.y, e.z) or vector3(0, 0, 0) end
@@ -175,6 +176,9 @@ function R.spawnTraffic(x, y, plate)
     TriggerEvent('entityCreated', e.handle)
     return e.handle
 end
+-- Créateur : -1 = serveur (CreateVehicleServerSetter) ; R.createdBy(h, src) simule une création client
+function NetworkGetFirstEntityOwner(h) local e = R.entities[h] return e and (e.firstOwner or -1) or -1 end
+function R.createdBy(h, src) R.entities[h].firstOwner = src end
 function GetVehicleNumberPlateText(h) return R.entities[h] and R.entities[h].plate or '' end
 function SetVehicleNumberPlateText(h, p) R.entities[h].plate = p end
 function GetVehicleDoorLockStatus(h) return R.entities[h] and R.entities[h].lock or 0 end

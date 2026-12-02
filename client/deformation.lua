@@ -10,7 +10,7 @@
     Limites : approximation (SetVehicleDamage ne permet pas d'imposer une
     direction ni une forme exacte), dépend du modèle, coût ponctuel au spawn.
 ]]
-local config = require 'config'
+local config = require 'config.shared'
 local U = require 'shared.utils'
 
 local cfg = config.Deformation

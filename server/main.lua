@@ -1,7 +1,7 @@
 --[[
     qbx_persistence — point d'entrée serveur : démarrage et cycle de vie.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local Store = require 'server.store'
 local DB = require 'server.db'
@@ -24,8 +24,21 @@ if RESOURCE ~= 'qbx_persistence' then
     U.warn('La ressource s\'appelle "%s" au lieu de "qbx_persistence" : renommez le dossier.', RESOURCE)
 end
 
--- ACE staff : accordée au groupe configuré
-lib.addAce(config.Permissions.group, Bridge.framework.STAFF_ACE or 'qbx_persistence.staff', true)
+-- ACE staff : accordée au groupe configuré. lib.addAce exécute `add_ace` depuis ox_lib :
+-- server.cfg doit contenir `add_ace resource.ox_lib command.add_ace allow` (README).
+local STAFF_ACE = Bridge.framework.STAFF_ACE or 'qbx_persistence.staff'
+if not IsPrincipalAceAllowed(config.Permissions.group, STAFF_ACE) then
+    lib.addAce(config.Permissions.group, STAFF_ACE, true)
+end
+
+-- Conflits et réglages serveur connus (avertissements seulement)
+if GetConvar('qbx:enableVehiclePersistence', 'false') == 'true' then
+    U.warn('qbx:enableVehiclePersistence est activé : la persistance de qbx_core et celle-ci vont se '
+        .. 'concurrencer (doublons). Mettez `setr qbx:enableVehiclePersistence false` dans server.cfg.')
+end
+
+-- État exposé (export GetStatus, /pprofile) : la ressource ne fait rien tant que ready = false
+local Status = { ready = false, error = nil, startedAt = 0 }
 
 local function recordFromRow(row)
     return {
@@ -39,33 +52,39 @@ local function recordFromRow(row)
         x = row.x, y = row.y, z = row.z, h = row.heading,
         bucket = row.bucket or 0,
         flags = row.flags or 0,
-        propsHash = row.props_hash or 0,
+        propsHash = U.toSigned32(row.props_hash or 0),
         lastInteraction = row.last_interaction or 0,
     }
 end
 
+--- Garde-fou : une table de garages vide ou incomplète (requête en échec, mauvaise
+--- configuration de colonnes) ferait passer TOUS les véhicules joueurs pour « rangés »
+--- et supprimerait leur persistance. Au-delà de ce seuil, rien n'est supprimé.
+local function purgeLooksWrong(stalePlayers, players)
+    local g = config.Garage
+    return stalePlayers > (g.maxStalePurge or 10) and stalePlayers > players * (g.maxStaleRatio or 0.5)
+end
+
 local function boot()
     local t0 = U.nowMs()
-    local migrated, err = pcall(DB.migrate)
-    if not migrated then
-        U.warn('base de données : %s — démarrage interrompu', tostring(err))
-        return
-    end
+    DB.migrate() -- lève une erreur si une migration échoue
 
     local rows = DB.loadAll()
     local states = Bridge.garage.enabled and Bridge.garage.getStatesForPersisted() or nil
-    local stale = {}
+    local staleGarage, staleExcluded, keepList = {}, {}, {}
+    local players = 0
 
     for i = 1, #rows do
         local row = rows[i]
         local rec = recordFromRow(row)
         local keep = true
         if rec.vehicleId and states then
+            players = players + 1
             local s = states[rec.vehicleId]
             if not s or s.state ~= 'out' then
                 -- rangé, en fourrière ou supprimé pendant que le serveur était éteint
                 keep = false
-                stale[#stale + 1] = { query = DB.Q.delete, values = { rec.id } }
+                staleGarage[#staleGarage + 1] = { query = DB.Q.delete, values = { rec.id } }
                 U.debug('boot : véhicule %s ignoré (état garage %s)', rec.id, s and s.state or 'absent')
             else
                 rec.citizenid = s.citizenid
@@ -75,26 +94,42 @@ local function boot()
         if excluded then
             -- zone exclue ajoutée depuis (shell, intérieur) : on retire la persistance
             keep = false
-            stale[#stale + 1] = { query = DB.Q.delete, values = { rec.id } }
+            staleExcluded[#staleExcluded + 1] = { query = DB.Q.delete, values = { rec.id } }
             U.debug('boot : véhicule %s retiré (zone exclue %s)', rec.id, excluded)
         end
-        if keep then
-            Store.add(rec)
-            -- taille de chunk modifiée depuis la dernière sauvegarde ?
-            if rec.cx ~= row.chunk_x or rec.cy ~= row.chunk_y then
-                Saver.markDirty(rec, Store.D.META)
-            end
-            -- date d'interaction inconnue : on part d'aujourd'hui (évite une fourrière immédiate)
-            if rec.lastInteraction <= 0 then
-                rec.lastInteraction = os.time()
-                Saver.markDirty(rec, Store.D.META)
-            end
+        if keep then keepList[#keepList + 1] = { rec, row } end
+    end
+
+    local stale = staleExcluded
+    if purgeLooksWrong(#staleGarage, players) then
+        -- Ces véhicules ne sont ni supprimés ni chargés : ils restent en base et seront
+        -- réévalués au prochain démarrage. Les autres sont chargés normalement.
+        Bridge.logs.log(0, 'boot:alert', ('%d véhicules joueurs sur %d ne sont plus « sortis » selon les garages : '
+            .. 'purge annulée par sécurité (vérifier Config.Garage / la table %s)'):format(#staleGarage, players, config.Garage.table))
+    else
+        for i = 1, #staleGarage do stale[#stale + 1] = staleGarage[i] end
+    end
+
+    for i = 1, #keepList do
+        local rec, row = keepList[i][1], keepList[i][2]
+        Store.add(rec)
+        -- taille de chunk modifiée depuis la dernière sauvegarde ?
+        if rec.cx ~= row.chunk_x or rec.cy ~= row.chunk_y then
+            Saver.markDirty(rec, Store.D.META)
+        end
+        -- date d'interaction inconnue : on part d'aujourd'hui (évite une fourrière immédiate)
+        if rec.lastInteraction <= 0 then
+            rec.lastInteraction = os.time()
+            Saver.markDirty(rec, Store.D.META)
         end
     end
 
     if #stale > 0 then
-        DB.transaction(stale)
-        U.info('%d persistance(s) obsolète(s) supprimée(s)', #stale)
+        if DB.transaction(stale) then
+            U.info('%d persistance(s) obsolète(s) supprimée(s)', #stale)
+        else
+            U.warn('suppression des %d persistance(s) obsolète(s) en échec : nouvel essai au prochain démarrage', #stale)
+        end
     end
 
     Spawner.adoptExisting()
@@ -105,8 +140,40 @@ local function boot()
     U.info('%d véhicule(s) persistant(s) chargé(s) en %.1f ms', Store.count, U.nowMs() - t0)
 end
 
+--- Démarrage protégé : une erreur (base, configuration garage…) est signalée clairement
+--- au lieu de laisser une ressource « started » qui ne sauvegarde ni ne fait apparaître rien.
+local function safeBoot()
+    local ok, err = pcall(boot)
+    Status.startedAt = os.time()
+    if ok then
+        Status.ready = true
+        return
+    end
+    Status.error = tostring(err)
+    U.warn('démarrage interrompu : %s', Status.error)
+    U.warn('qbx_persistence est INACTIF (aucune sauvegarde, aucun spawn). Corrigez puis redémarrez la ressource.')
+    Bridge.logs.log(0, 'boot:failed', Status.error)
+end
+
+--- État de la ressource pour un monitoring externe (export GetStatus).
+function Status.snapshot()
+    return {
+        ready = Status.ready,
+        error = Status.error,
+        startedAt = Status.startedAt,
+        vehicles = Store.count,
+        live = Store.liveCount,
+        dirty = Saver.dirtyCount,
+        flushFailures = Saver.stats.failures,
+        quarantined = Saver.stats.quarantined,
+        pendingDeletes = Saver.stats.deletesPending,
+        snapshotQueue = Snapshots.queueSize(),
+    }
+end
+exports('GetStatus', Status.snapshot)
+
 MySQL.ready(function()
-    CreateThread(boot)
+    CreateThread(safeBoot)
 end)
 
 -------------------------------------------------------------------------------
@@ -174,10 +241,15 @@ end)
 
 AddEventHandler('onResourceStop', function(name)
     if name ~= RESOURCE then return end
+    if not Status.ready then return end -- démarrage interrompu : rien à sauvegarder
+    Saver.stopping = true -- plus aucun accès base bloquant (le callback ne reviendrait pas)
     pcall(Snapshots.drainQueue) -- snapshots modifiés encore en attente
     captureServerState()
     -- À VÉRIFIER : les requêtes envoyées à oxmysql depuis une ressource qui s'arrête
     -- sont exécutées (le callback, lui, ne revient pas). D'où les flushs txAdmin en amont.
     local n = Saver.flushAsync()
-    if n > 0 then U.info('arrêt : %d lot(s) de sauvegarde envoyé(s)', n) end
+    if n > 0 then U.info('arrêt : %d transaction(s) de sauvegarde envoyée(s)', n) end
 end)
+
+-- Pour les tests (tools/) : état et garde-fou de purge
+return { status = Status, purgeLooksWrong = purgeLooksWrong }

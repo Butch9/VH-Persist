@@ -2,7 +2,7 @@
     Politiques de gestion du monde : abandon, véhicule détruit, véhicule dans l'eau,
     envoi en fourrière (aussi utilisé par le panneau staff).
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local L = require 'shared.locale'
 local Store = require 'server.store'
@@ -10,6 +10,7 @@ local Bridge = require 'bridge.server'
 local Saver = require 'server.saver'
 local Snapshots = require 'server.snapshots'
 local Persist = require 'server.persist'
+local Exclusions = require 'server.exclusions'
 
 local F, D = Store.F, Store.D
 local cfg = config.Policies
@@ -70,13 +71,31 @@ local function serverSaysDestroyed(entity)
     return GetVehicleEngineHealth(entity) <= -3900.0 or GetEntityHealth(entity) <= 0
 end
 
+-- L'immersion est mesurée par le client (falsifiable) : le serveur la confirme avec la
+-- position réelle de l'entité (sous le niveau de la mer, ou dans une zone d'eau déclarée).
+local waterZones = Exclusions.compileZones(cfg.waterZones, 'Policies.waterZones')
+
+local function serverSaysInWater(entity)
+    if not entity or not DoesEntityExist(entity) then return false end
+    local c = GetEntityCoords(entity)
+    if c.z <= cfg.waterMaxZ then return true end
+    return Exclusions.zoneAt(waterZones, c.x, c.y, c.z, GetEntityRoutingBucket(entity)) ~= nil
+end
+Policies.serverSaysInWater = serverSaysInWater
+
+local function reportedSubmerged(rec)
+    return (rec.lastSubmerged or 0) >= cfg.waterLevel
+end
+
 local function evaluate(rec, entity, extra)
-    rec.lastSubmerged = type(extra.submerged) == 'number' and extra.submerged or 0
+    local level = extra.submerged
+    rec.lastSubmerged = type(level) == 'number' and level == level and level or 0
     if rec.policyPending then return end
 
-    -- « détruit » doit être confirmé par l'état serveur (un client ne peut pas le simuler)
+    -- « détruit » et « dans l'eau » doivent être confirmés par l'état serveur :
+    -- un client modifié ne peut pas faire partir le véhicule d'un autre joueur en fourrière.
     local destroyed = extra.destroyed == true and serverSaysDestroyed(entity)
-    local submerged = rec.lastSubmerged >= cfg.waterLevel
+    local submerged = reportedSubmerged(rec) and serverSaysInWater(entity)
     if not destroyed and not submerged then return end
 
     local action = destroyed and cfg.destroyed or cfg.water
@@ -96,7 +115,7 @@ local function evaluate(rec, entity, extra)
                 if not serverSaysDestroyed(rec.entity) then return end -- réparé entre-temps
             else
                 Snapshots.requestSnapshot(rec) -- état d'immersion à jour
-                if rec.removed or (rec.lastSubmerged or 0) < cfg.waterLevel then return end
+                if rec.removed or not reportedSubmerged(rec) or not serverSaysInWater(rec.entity) then return end
             end
         end
         Policies.apply(rec, action, reason)

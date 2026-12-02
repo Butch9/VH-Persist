@@ -11,9 +11,8 @@ local R = require 'tools.sim.client_runtime'
 local ME, ped, setCache = R.ME, R.ped, R.setCache
 local lastServerEvent, countServerEvents = R.lastServerEvent, R.countServerEvents
 
-local config = require 'config'
+local config = require 'config.shared'
 config.Debug = false
-config.Logs.console = false
 
 local passed, failed = 0, 0
 local function check(name, cond, extra)
@@ -30,6 +29,17 @@ local Security = require 'server.security' -- validateur serveur (compatibilité
 
 check('chargement : modules client sans erreur', R.clientNet['qbx_persistence:client:apply'] ~= nil)
 check('locales : FR chargé', L('my_vehicles_title') == 'Mes véhicules', L('my_vehicles_title'))
+-- Config envoyée aux clients : aucun réglage serveur (seuils de sécurité, exclusions, SQL…)
+-- (fichier relu à part : ce processus charge aussi la config serveur pour d'autres tests)
+local sharedFile = dofile('config/shared.lua')
+for _, section in ipairs({ 'Security', 'Exclusions', 'Policies', 'Garage', 'Database', 'Permissions', 'AntiDupe', 'Logs', 'LoadTest' }) do
+    check('config client sans section serveur ' .. section, sharedFile[section] == nil)
+end
+check('config client sans commandes staff', sharedFile.Commands.persist == nil and sharedFile.Commands.admin == nil)
+check('config client sans seuils de streaming', sharedFile.Streaming.spawnRadius == nil and sharedFile.Save.flushInterval == nil)
+local manifest = io.open('fxmanifest.lua'):read('a')
+check('fxmanifest : config partagée envoyée, config serveur non', manifest:find("'config/shared.lua'", 1, true)
+    and not manifest:find("'config/server.lua'", 1, true) and not manifest:find("'config/*", 1, true))
 check('commande joueur enregistrée', R.commands[config.Commands.myVehicles] ~= nil)
 check('export client IsPersistent', R.myExports.IsPersistent ~= nil)
 

@@ -3,7 +3,7 @@
     persistés avec leur état (en jeu / en données / file…), compteurs globaux.
     Boucle Wait(0) UNIQUEMENT quand l'overlay est activé.
 ]]
-local config = require 'config'
+local config = require 'config.shared'
 local U = require 'shared.utils'
 local L = require 'shared.locale'
 

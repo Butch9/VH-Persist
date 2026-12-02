@@ -2,7 +2,7 @@
     Persist : rendre un véhicule persistant / retirer la persistance,
     et gestion des suppressions d'entités faites par d'autres ressources.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local Store = require 'server.store'
 local DB = require 'server.db'
@@ -11,6 +11,7 @@ local Saver = require 'server.saver'
 local Snapshots = require 'server.snapshots'
 local Spawner = require 'server.spawner'
 local Exclusions = require 'server.exclusions'
+local Security = require 'server.security'
 
 local F = Store.F
 
@@ -35,7 +36,8 @@ local function doRegister(entity, plate, opts)
     local other = Store.getByPlate(plate) or (owned and Store.getByVehicleId(owned.vehicleId))
     if other then
         if other.entity and DoesEntityExist(other.entity) and other.entity ~= entity then
-            if not opts.preferNew then return false, 'plate_conflict' end
+            -- Une copie créée par un client (clone de plaque) ne remplace JAMAIS l'entité en jeu
+            if not opts.preferNew or Security.createdByClient(entity) then return false, 'plate_conflict' end
             -- Doublon en jeu (ex. sortie du garage pendant que la copie persistée existait) :
             -- la nouvelle entité, utilisée par le joueur, gagne ; l'ancienne copie est supprimée.
             Bridge.logs.log(opts.src, 'anti-dupe', ('doublon de %s : ancienne entité du véhicule %s supprimée'):format(plate, other.id))
@@ -105,7 +107,8 @@ end
 
 --- Rend persistant une entité véhicule existante.
 --- opts = { owned = table|false|nil, flags = int?, src = int? (pour les logs),
----         preferNew = bool (en cas de doublon en jeu, garder cette entité et supprimer l'ancienne) }
+---         preferNew = bool (en cas de doublon en jeu, garder cette entité et supprimer l'ancienne,
+---                     sauf si elle a été créée par un client : clone refusé) }
 --- Renvoie ok, idOrError
 function Persist.register(entity, opts)
     opts = opts or {}
@@ -143,8 +146,10 @@ function Persist.unregister(id, reason, opts)
     if not rec then return false end
     local entity = rec.entity
     Store.remove(id)
-    if not (opts and opts.skipDb) then
-        DB.transaction({ { query = DB.Q.delete, values = { id } } })
+    if not (opts and opts.skipDb) and not DB.transaction({ { query = DB.Q.delete, values = { id } } }) then
+        -- sinon la ligne resterait en base et le véhicule réapparaîtrait au redémarrage
+        U.warn('suppression SQL du véhicule %s en échec : rejouée au prochain flush', id)
+        Saver.deferDelete(id)
     end
 
     if entity and DoesEntityExist(entity) then

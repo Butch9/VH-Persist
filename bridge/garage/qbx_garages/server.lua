@@ -12,7 +12,7 @@
       plateExists(plate)            -> boolean
     state ∈ 'out' | 'garaged' | 'impounded' | 'unknown'
 ]]
-local config = require 'config'
+local config = require 'config.server'
 
 local g = config.Garage
 local c = g.columns

@@ -7,7 +7,7 @@
 ]]
 local R = require 'tools.sim.runtime'
 json = require 'tools.sim.json'
-local config = require 'config'
+local config = require 'config.server'
 config.Debug = false
 config.Logs.console = false
 
@@ -174,6 +174,51 @@ for _ = 1, 5000 do
 end
 check('sanitizeDeform : 5000 entrées aléatoires sans erreur', dCrashes == 0, dCrashes)
 check('sanitizeDeform : sorties acceptées en forme normale', dBad == 0, dBad)
+
+-------------------------------------------------------------------------------
+-- 4. Correction de position (event « applied ») : NaN, infinis, valeurs énormes
+-------------------------------------------------------------------------------
+local cCrashes, cBad, cAccepted = 0, 0, 0
+local base = { x = 100.0, y = -200.0, z = 30.0 }
+for _ = 1, 5000 do
+    local c
+    if math.random(3) == 1 then c = rvalue(0)
+    else
+        local function coord(ref)
+            local k = math.random(4)
+            if k == 1 then return rnumber() end
+            if k == 2 then return ref + (math.random() - 0.5) * 60 end
+            if k == 3 then return tostring(ref + math.random(-5, 5)) end
+            return ref
+        end
+        c = { x = coord(base.x), y = coord(base.y), z = coord(base.z), h = coord(180.0) }
+    end
+    local ok, fix = pcall(Security.validCorrection, c, base)
+    if not ok then
+        cCrashes = cCrashes + 1
+    elseif fix then
+        cAccepted = cAccepted + 1
+        for _, v in ipairs({ fix.x, fix.y, fix.z, fix.h }) do
+            if type(v) ~= 'number' or v ~= v or v == math.huge or v == -math.huge then cBad = cBad + 1 end
+        end
+        if U.dist2(fix.x, fix.y, base.x, base.y) > 2500 or fix.z < U.MIN_Z or fix.z > U.MAX_Z
+            or fix.h < 0 or fix.h >= 360 then cBad = cBad + 1 end
+    end
+end
+check('validCorrection : 5000 entrées sans erreur', cCrashes == 0, cCrashes)
+check('validCorrection : sorties toujours finies et bornées', cBad == 0, cBad)
+check('validCorrection : une partie acceptée (test non trivial)', cAccepted > 50, cAccepted)
+
+-------------------------------------------------------------------------------
+-- 5. Texte de log : jamais de caractère de contrôle, longueur bornée
+-------------------------------------------------------------------------------
+local tBad = 0
+for _ = 1, 3000 do
+    local v = math.random(2) == 1 and rstring(400) or rvalue(0)
+    local ok, t = pcall(U.cleanText, v, 120)
+    if not ok or t:find('%c') or #t > 120 + #'…' then tBad = tBad + 1 end
+end
+check('cleanText : aucun contrôle, longueur bornée', tBad == 0, tBad)
 
 print(('graine %d — %d tests fuzz OK, %d échec(s)'):format(seed, passed, failed))
 os.exit(failed == 0 and 0 or 1)

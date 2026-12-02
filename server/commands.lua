@@ -1,7 +1,7 @@
 --[[
     Commandes staff (ACE via Config.Permissions.group). Toutes sont loguées.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local L = require 'shared.locale'
 local Store = require 'server.store'
 local Bridge = require 'bridge.server'

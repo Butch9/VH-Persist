@@ -2,7 +2,7 @@
     Application des données d'un véhicule persistant qui vient d'apparaître.
     Le serveur n'envoie ces données qu'au propriétaire réseau de l'entité.
 ]]
-local config = require 'config'
+local config = require 'config.shared'
 local U = require 'shared.utils'
 local Bridge = require 'bridge.client'
 local Deform = require 'client.deformation'

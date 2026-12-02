@@ -4,7 +4,7 @@
     globale ox:locale (EN par défaut) : ici Config.Locale permet d'imposer FR
     à cette ressource seule. Repli automatique sur l'anglais puis sur la clé.
 ]]
-local config = require 'config'
+local config = require 'config.shared'
 
 local resource = GetCurrentResourceName()
 

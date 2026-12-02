@@ -13,7 +13,7 @@
     File de spawn : tas min trié par distance, consommée par une boucle séparée
     (budget par passage, plafond global, plafond par joueur et par seconde).
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local Store = require 'server.store'
 local Bridge = require 'bridge.server'

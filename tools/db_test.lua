@@ -8,7 +8,7 @@
     ⚠ Ne JAMAIS pointer vers la base du serveur.
 ]]
 local R = require 'tools.sim.runtime'
-local config = require 'config'
+local config = require 'config.server'
 config.Debug = false
 config.Logs.console = false
 
@@ -162,14 +162,14 @@ DB.migrate()
 local tables = runRows("SHOW TABLES LIKE 'persist_%'") or {}
 check('migrations : 3 tables + persist_schema', #tables == 4, #tables)
 local versions = runRows('SELECT version, name FROM persist_schema ORDER BY version') or {}
-check('migrations : version 1 enregistrée une seule fois', #versions == 1 and versions[1].version == 1, #versions)
+check('migrations : versions 1 et 2 enregistrées une seule fois', #versions == 2 and versions[1].version == 1
+    and versions[2].version == 2, #versions)
 local idx = runRows('SHOW INDEX FROM persist_vehicles') or {}
 local keys = {}
 for _, r in ipairs(idx) do keys[r.Key_name] = (keys[r.Key_name] or '') .. r.Column_name .. ',' end
 check('index : plate unique', keys.uq_plate == 'plate,')
 check('index : vehicle_id unique', keys.uq_vehicle_id == 'vehicle_id,')
-check('index : chunk (chunk_x, chunk_y)', keys.idx_chunk == 'chunk_x,chunk_y,')
-check('index : citizenid', keys.idx_citizenid == 'citizenid,')
+check('migration 002 : index inutilisés retirés', keys.idx_chunk == nil and keys.idx_citizenid == nil)
 
 -- 2. Insertion d'un véhicule joueur et d'un véhicule staff
 local function newRec(t)
@@ -261,6 +261,44 @@ check('flush en échec : renvoie false', Saver.flush() == false)
 check('flush en échec : record toujours sale', recS.dirty ~= 0 and Saver.dirtyCount == 1)
 MySQL.transaction.await = realTx
 check('flush suivant : OK', Saver.flush() == true and recS.dirty == 0)
+
+-- 5b. Un record fautif (z NaN / infini / hors plage FLOAT) ne bloque plus son lot
+--      (avant la v2.0.0 : tout le lot échouait et était rejoué à l'identique)
+local recC = newRec({ plate = 'GOOD0001', x = 50.0 })
+recC.id = DB.insert(recC)
+Store.add(recC)
+for _, bad in ipairs({ 0 / 0, math.huge, 1e39 }) do
+    recS.z = bad
+    recC.x = recC.x + 1.0
+    Saver.markDirty(recS, Store.D.META)
+    Saver.markDirty(recC, Store.D.META)
+    local okF = Saver.flush()
+    local savedX = MySQL.single.await('SELECT x FROM persist_vehicles WHERE id = ?', { recC.id }).x
+    check('lot avec z=' .. tostring(bad) .. ' : échec signalé', okF == false)
+    check('lot avec z=' .. tostring(bad) .. ' : le voisin est quand même sauvé', math.abs(savedX - recC.x) < 0.01, savedX)
+    check('lot avec z=' .. tostring(bad) .. ' : le fautif reste à sauver', recS.dirty ~= 0)
+end
+check('3 échecs : record fautif mis de côté', recS.quarantinedUntil ~= nil and Saver.stats.quarantined >= 1)
+local alerted = false
+for _, l in ipairs(R.logs) do if l:find('^save:failed') then alerted = true end end
+check('3 échecs : alerte journalisée', alerted)
+recC.x = recC.x + 1.0
+Saver.markDirty(recC, Store.D.META)
+check('record mis de côté : ne bloque plus le flush', Saver.flush() == true and recS.dirty ~= 0)
+recS.z, recS.quarantinedUntil = 30.0, 0 -- valeur réparée, quarantaine expirée
+Saver.markDirty(recS, Store.D.META)
+check('record réparé : sauvé au flush suivant', Saver.flush() == true and recS.dirty == 0 and recS.saveFailures == nil)
+
+-- 5c. Suppression SQL en échec : rejouée au flush suivant (sinon réapparition au redémarrage)
+local realTx2 = MySQL.transaction.await
+MySQL.transaction.await = function() return false end
+Saver.deferDelete(recC.id)
+check('suppression en échec : mise en attente', Saver.pendingDeletes[recC.id] == true and Saver.flush() == false)
+MySQL.transaction.await = realTx2
+check('suppression en attente : rejouée', Saver.flush() == true and Saver.pendingDeletes[recC.id] == nil)
+local goneC = MySQL.single.await('SELECT COUNT(*) AS n FROM persist_vehicles WHERE id = ?', { recC.id })
+check('suppression en attente : ligne supprimée', goneC.n == 0)
+Store.remove(recC.id)
 
 -- 6. Adaptateur garage (qbx_garages / player_vehicles)
 local owned = garage.lookupByPlate('ABC123')

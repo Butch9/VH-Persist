@@ -2,7 +2,7 @@
     Menus ox_lib : « Mes véhicules » (joueur), panneau et spawn (staff).
     Toutes les actions staff sont re-vérifiées côté serveur.
 ]]
-local config = require 'config'
+local config = require 'config.shared'
 local U = require 'shared.utils'
 local L = require 'shared.locale'
 

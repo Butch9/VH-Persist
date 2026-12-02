@@ -3,7 +3,7 @@
     Le serveur est autoritaire : un client ne peut que rapporter l'état d'un
     véhicule qu'il possède (réseau) ou conduit, à distance cohérente.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local Store = require 'server.store'
 local Bridge = require 'bridge.server'
 
@@ -23,6 +23,8 @@ local strikes = {} -- src -> { count, since, alerted }
 local STRIKE_WINDOW = 300000
 
 --- Enregistre un comportement suspect. `logIt` = false pour ne pas journaliser chaque occurrence.
+--- Journalisation bornée : au plus strikesBeforeAlert lignes par joueur et par fenêtre de 5 min,
+--- puis une seule alerte (un client qui spamme ne peut pas inonder la console ni le webhook).
 function Security.strike(src, reason, details, logIt)
     if not src or src <= 0 then return end
     Security.stats.rejected = Security.stats.rejected + 1
@@ -33,7 +35,7 @@ function Security.strike(src, reason, details, logIt)
         strikes[src] = s
     end
     s.count = s.count + 1
-    if logIt ~= false then
+    if logIt ~= false and s.count <= config.Security.strikesBeforeAlert then
         log(src, 'security', ('%s%s'):format(reason, details and (' : ' .. details) or ''))
     end
     if s.count >= config.Security.strikesBeforeAlert and not s.alerted then
@@ -91,6 +93,18 @@ function Security.resolve(netId)
     return entity, rec
 end
 
+--- Joueur qui a créé l'entité (véhicule apparu côté client), ou nil si elle a été créée
+--- par le serveur (garages, ce script…). Un véhicule joueur légitime est toujours créé
+--- par le serveur sous Qbox : une copie créée par un client est un clone.
+--- À VÉRIFIER : NetworkGetFirstEntityOwner renvoie -1 pour une entité créée par le serveur.
+local hasFirstOwner = type(NetworkGetFirstEntityOwner) == 'function'
+function Security.createdByClient(entity)
+    if not hasFirstOwner then return nil end
+    local ok, first = pcall(NetworkGetFirstEntityOwner, entity)
+    if ok and math.type(first) == 'integer' and first > 0 then return first end
+    return nil
+end
+
 -- Portée max d'une réponse à une demande du serveur : le propriétaire réseau d'un véhicule
 -- qui despawn est par définition loin (> despawnRadius), mais dans la portée OneSync (~424 m).
 local REQUEST_MAX_DISTANCE = 450.0
@@ -111,6 +125,19 @@ function Security.canReport(src, entity, serverRequested)
     local dist = #(GetEntityCoords(ped) - GetEntityCoords(entity))
     if dist > maxDist then return false, 'too_far' end
     return true
+end
+
+--- Correction de position envoyée par le client qui a appliqué les props (véhicule
+--- recalé sur le sol). Acceptée seulement si : nombres finis, à moins de 50 m de la
+--- position connue, altitude plausible et proche. Renvoie { x, y, z, h } ou nil.
+--- (Une valeur NaN / inf / énorme ferait échouer la sauvegarde de tout un lot.)
+function Security.validCorrection(c, rec)
+    if type(c) ~= 'table' then return nil end
+    local x, y, z, h = U.finite(c.x), U.finite(c.y), U.finite(c.z), U.finite(c.h)
+    if not (x and y and z and h) then return nil end
+    if U.dist2(x, y, rec.x, rec.y) > 50.0 * 50.0 then return nil end
+    if z < U.MIN_Z or z > U.MAX_Z or math.abs(z - rec.z) > 100.0 then return nil end
+    return { x = x, y = y, z = z, h = h % 360.0 }
 end
 
 -------------------------------------------------------------------------------

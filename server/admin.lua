@@ -4,7 +4,7 @@
     Les commandes sont protégées par ACE (ox_lib) ; chaque callback re-vérifie
     la permission côté serveur (un client peut appeler un callback directement).
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local L = require 'shared.locale'
 local Store = require 'server.store'
@@ -31,11 +31,12 @@ end
 --- Enregistre un callback staff : permission + rate limit + log des refus.
 local function staffCallback(name, fn)
     lib.callback.register(name, function(src, ...)
+        -- débit limité AVANT tout le reste : un non-staff ne peut pas inonder les logs
+        if not Security.allow(src, 'admin') then return false end
         if not isStaff(src) then
             Security.strike(src, 'admin-denied', name)
             return false
         end
-        if not Security.allow(src, 'admin') then return false end
         return fn(src, ...)
     end)
 end
@@ -312,7 +313,7 @@ function Admin.profile()
             Saver.dirtyCount, sv.lastFlushMs, sv.lastFlushRecords, sv.lastFlushQueries, sv.flushes, sv.failures),
         ('cache LRU: %d/%d | hits %d | misses %d'):format(hs.size, config.Cache.heavyMax, hs.hits, hs.misses),
         ('spawner: %d spawnés | %d échecs | %d despawns'):format(sp.spawned, sp.failed, sp.despawned),
-        ('anti-doublon: %d véhicules PNJ ignorés'):format(AntiDupe.stats.ambientIgnored),
+        ('anti-doublon: %d véhicules PNJ ignorés, %d clone(s) de plaque bloqué(s)'):format(AntiDupe.stats.ambientIgnored, AntiDupe.stats.clones),
         ('sécurité: %d rate-limit | %d rejets | %d alertes | politiques appliquées %d'):format(
             sc.rateLimited, sc.rejected, sc.alerts, Policies.stats.applied),
     }

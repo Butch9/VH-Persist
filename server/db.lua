@@ -3,7 +3,7 @@
     Toutes les requêtes sont paramétrées (placeholders « ? ») : aucune valeur
     n'est jamais concaténée dans le SQL.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 
 local DB = {}
@@ -45,6 +45,7 @@ DB.Q = Q
 -------------------------------------------------------------------------------
 local MIGRATIONS = {
     '001_tables',
+    '002_drop_unused_indexes',
 }
 
 local SCHEMA_TABLE = [[CREATE TABLE IF NOT EXISTS persist_schema (

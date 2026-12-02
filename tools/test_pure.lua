@@ -3,7 +3,7 @@
 package.path = './?.lua;' .. package.path
 IsDuplicityVersion = function() return true end -- luacheck: ignore 121
 
-local config = require 'config'
+local config = require 'config.server'
 config.Cache.heavyMax = 3
 
 local U = require 'shared.utils'

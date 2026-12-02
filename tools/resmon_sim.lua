@@ -24,7 +24,7 @@ end
 -- Mise en place serveur commune ----------------------------------------------
 local function serverSetup(opts)
     local R = require 'tools.sim.runtime'
-    local config = require 'config'
+    local config = require 'config.server'
     config.Debug, config.Logs.console = false, false
     for k, v in pairs(opts.config or {}) do
         for k2, v2 in pairs(v) do config[k][k2] = v2 end
@@ -226,7 +226,7 @@ end)
 -- Mise en place client commune -----------------------------------------------
 local function clientSetup()
     local R = require 'tools.sim.client_runtime'
-    local config = require 'config'
+    local config = require 'config.server'
     config.Debug, config.Logs.console = false, false
     local P = require 'tools.sim.profiler'
     P.install(R)

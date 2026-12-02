@@ -27,7 +27,7 @@
     HeavyCache : props JSON + déformation, LRU. Les entrées des véhicules sales
     ou en jeu sont épinglées (jamais évincées).
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 
 local Store = {
@@ -238,6 +238,8 @@ end
 
 --- Met à jour position/bucket ; ré-indexe si le chunk change. Renvoie la distance parcourue (2D).
 function Store.setPosition(rec, x, y, z, h, bucket)
+    -- défense en profondeur : une valeur non finie ferait échouer l'écriture en base
+    if not (U.finite(x) and U.finite(y) and U.finite(z) and U.finite(h)) then return 0 end
     local moved = math.sqrt(U.dist2(rec.x, rec.y, x, y))
     bucket = bucket or rec.bucket
     local cx, cy = U.chunkOf(x, y)

@@ -3,7 +3,7 @@
     Un adaptateur = bridge/<catégorie>/<nom>/server.lua (et client.lua si besoin).
     En cas d'échec de chargement, repli sur l'adaptateur « none » de la catégorie.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 
 local categories = { 'framework', 'garage', 'keys', 'fuel', 'mileage', 'logs' }

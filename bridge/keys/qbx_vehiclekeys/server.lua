@@ -6,7 +6,7 @@
     propriétaire lui-même. Option Config.Keys.giveToOwnerOnSpawn pour forcer
     la remise des clés. À VÉRIFIER : signature de GiveKeys selon votre version.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 
 local M = {}
 

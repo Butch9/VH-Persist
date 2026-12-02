@@ -3,7 +3,7 @@
     C'est TOUTE la surface d'attaque côté réseau : chaque handler valide ses
     entrées. Aucun ne permet de spawner, déplacer ou supprimer un véhicule.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local Bridge = require 'bridge.server'
 local Security = require 'server.security'
@@ -24,11 +24,10 @@ RegisterNetEvent('qbx_persistence:server:applied', function(netId, token, correc
     if rec.applyOwner ~= src or rec.applyToken ~= token or math.type(token) ~= 'integer' then return end
 
     local fix
-    if type(correction) == 'table' then
-        local x, y, z, h = tonumber(correction.x), tonumber(correction.y), tonumber(correction.z), tonumber(correction.h)
-        -- correction acceptée seulement à proximité de la position connue
-        if x and y and z and h and U.dist2(x, y, rec.x, rec.y) <= 50.0 * 50.0 then
-            fix = { x = x, y = y, z = z, h = h }
+    if correction ~= nil then
+        fix = Security.validCorrection(correction, rec)
+        if not fix then
+            Security.strike(src, 'bad-event', ('correction de position refusée pour le véhicule %s'):format(rec.id))
         end
     end
     Spawner.onApplied(rec, entity, fix)
@@ -42,18 +41,23 @@ local validReasons = { exit = true, engine = true, damage = true, request = true
 
 RegisterNetEvent('qbx_persistence:server:snapshot', function(netId, reason, payload, reqId)
     local src = source
+    -- Réponse à une demande du serveur : bornée par le serveur lui-même (une demande en
+    -- attente, pour CE véhicule). Tout le reste passe par le rate limit, y compris les
+    -- envois mal formés (sinon ils pourraient inonder les logs).
+    local requestedId = reason == 'request' and math.type(reqId) == 'integer' and Snapshots.pendingFor(src, reqId)
+    if not requestedId and not Security.allow(src, 'snapshot') then return end
     if not validReasons[reason] or type(payload) ~= 'table' then
         Security.strike(src, 'bad-event', 'snapshot mal formé')
         return
     end
-    if reason == 'request' then
-        -- réponse à une demande du serveur : bornée par le serveur lui-même
-        if math.type(reqId) ~= 'integer' or not Snapshots.hasPending(src, reqId) then return end
-    elseif not Security.allow(src, 'snapshot') then
-        return
-    end
+    if reason == 'request' and not requestedId then return end -- non sollicité
     local entity, rec = Security.resolve(netId)
     if not rec then return end
+    if requestedId and rec.id ~= requestedId then
+        -- demande en attente pour un autre véhicule : contournement du rate limit
+        Security.strike(src, 'bad-event', ('réponse à la demande %d pour le mauvais véhicule'):format(reqId))
+        return
+    end
     -- jamais avant application des props ; 'despawning' = dernier snapshot demandé avant suppression
     if not rec.applied or (rec.spawnState ~= 'live' and rec.spawnState ~= 'despawning') then return end
 
@@ -98,7 +102,12 @@ RegisterNetEvent('qbx_persistence:server:candidate', function(netId)
         return
     end
 
-    local ok, res = Persist.register(entity, { owned = owned, src = src, preferNew = true })
+    -- Jamais de remplacement d'un véhicule déjà en jeu depuis ce chemin : un client pourrait
+    -- cloner la plaque d'un autre joueur pour faire supprimer son véhicule.
+    local ok, res = Persist.register(entity, { owned = owned, src = src })
+    if not ok and (res == 'plate_conflict' or res == 'model_mismatch') then
+        Security.strike(src, 'incoherence', ('plaque %s déjà en jeu ou sur un autre modèle (%s)'):format(plate, res))
+    end
     U.debug('auto-persistance %s : %s %s', plate, tostring(ok), tostring(res))
 end)
 

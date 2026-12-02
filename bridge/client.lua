@@ -1,7 +1,7 @@
 --[[
     Chargement des adaptateurs côté client (seules certaines catégories en ont).
 ]]
-local config = require 'config'
+local config = require 'config.shared'
 local U = require 'shared.utils'
 
 local categories = { 'fuel', 'mileage' }

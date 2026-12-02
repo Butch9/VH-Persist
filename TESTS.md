@@ -1,7 +1,7 @@
 # qbx_persistence — Checklists de tests en jeu
 
 Toutes les checklists, phase par phase, pour la future session de test.
-Avant de commencer : `Debug = true` dans `config.lua`, console serveur et F8 ouvertes.
+Avant de commencer : `Debug = true` dans `config/shared.lua`, console serveur et F8 ouvertes.
 Notation : **▶** action/commande · **✔** résultat attendu.
 
 ---
@@ -263,7 +263,7 @@ Hors jeu : `./tools/check.sh` → `OK` (luac, luacheck, locales, events, 17 test
 - ✔ Démarrage : `1200 véhicule(s) persistant(s) chargé(s) en X ms` (X attendu < 500 ms) ; tous les véhicules retrouvés.
 
 ### Récapitulatif à renvoyer après la session de test
-Pour chaque section : ✔ / ✘ + extrait de log ou capture F8/`resmon`/`/pprofile`. Joindre `config.lua` si modifié.
+Pour chaque section : ✔ / ✘ + extrait de log ou capture F8/`resmon`/`/pprofile`. Joindre `config/shared.lua` et `config/server.lua` si modifiés.
 
 ---
 
@@ -362,3 +362,32 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 ### V.3 Propriétaire
 - ▶ Transférer un véhicule persistant à un autre joueur (garage/concession), redémarrer → ✔ le nouveau propriétaire
   le voit dans « Mes véhicules », l'ancien non.
+
+## Version 2.0.0 : corrections de l'audit (2026-12-02)
+
+### A.1 Démarrage et configuration
+- ▶ Démarrer le serveur → ✔ `exports.qbx_persistence:GetStatus().ready == true` (console serveur : `lua print(json.encode(exports.qbx_persistence:GetStatus()))` via un script de test).
+- ▶ F8 côté client : `config/server.lua` n'est pas téléchargé (absent du cache client de la ressource).
+- ▶ Mettre un mauvais nom de colonne dans `Config.Garage` → ✔ « démarrage interrompu » + « INACTIF », `GetStatus().ready == false`. Remettre, redémarrer.
+- ▶ `setr qbx:enableVehiclePersistence true` → ✔ avertissement au démarrage. Remettre à `false`.
+- ▶ Retirer `add_ace resource.ox_lib command.add_ace allow` → ✔ `/padmin` refusé à un admin (cause connue). Remettre.
+- ▶ Base : ✔ `persist_schema` contient les versions 1 et 2 ; `SHOW INDEX FROM persist_vehicles` sans `idx_chunk` ni `idx_citizenid`.
+
+### A.2 Politique « eau »
+- ▶ Garer un véhicule persistant à terre, injecter un faux rapport d'immersion (client modifié / debug) → ✔ aucune fourrière.
+- ▶ Couler un véhicule au port (mer) → ✔ fourrière après 30 s. Noter le z du véhicule coulé (doit être ≤ `waterMaxZ`).
+- ▶ Couler un véhicule dans l'Alamo Sea **sans** `waterZones` → ✔ pas de fourrière ; avec une zone déclarée → ✔ fourrière.
+
+### A.3 Clone de plaque
+- ▶ Joueur A : véhicule persistant en jeu. Joueur B (menu de spawn client / executor de test) crée un véhicule du même modèle avec la même plaque, monte et descend.
+  ✔ le véhicule de A reste à sa place avec ses mods ; ✔ le clone disparaît ; ✔ log `security … anti-dupe … clone`.
+- ▶ Sortie de fourrière d'un véhicule « sorti » absent du monde (garage, côté serveur) → ✔ toujours pris en charge (persistance transférée), sans doublon.
+- ▶ Noter `NetworkGetFirstEntityOwner(veh)` : −1/0 pour un véhicule de garage, id joueur pour un véhicule client.
+
+### A.4 Logs et webhook
+- ▶ Spammer un event `qbx_persistence:server:snapshot` mal formé (client de test) → ✔ au plus ~10 lignes `security` + 1 alerte en 5 min.
+- ▶ Joueur nommé `@everyone` qui déclenche un log → ✔ aucun ping sur Discord.
+
+### A.5 Sauvegarde
+- ▶ Pendant un flush, rendre une écriture impossible (ex. `ALTER TABLE persist_vehicles MODIFY z FLOAT UNSIGNED` sur une base de TEST avec un véhicule à z négatif) → ✔ les autres véhicules sont sauvés, alerte `save:failed` après 3 essais.
+- ▶ `stop qbx_persistence` avec des véhicules modifiés → ✔ « arrêt : N transaction(s) de sauvegarde envoyée(s) », positions retrouvées au redémarrage.

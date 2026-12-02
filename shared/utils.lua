@@ -1,7 +1,7 @@
 --[[
     Utilitaires partagés : maths des chunks, JSON canonique, logs.
 ]]
-local config = require 'config'
+local config = require 'config.shared'
 
 local U = {}
 
@@ -80,6 +80,26 @@ end
 function U.round(v, decimals)
     local m = 10 ^ (decimals or 0)
     return math.floor(v * m + 0.5) / m
+end
+
+-- Altitudes plausibles d'un véhicule (au-delà : valeur corrompue ou falsifiée)
+U.MIN_Z, U.MAX_Z = -500.0, 2700.0
+
+--- Nombre fini (ni NaN ni infini), ou nil.
+function U.finite(v)
+    v = tonumber(v)
+    if not v or v ~= v or v == math.huge or v == -math.huge then return nil end
+    return v
+end
+
+--- Texte sûr pour un log (console, Discord) : caractères de contrôle retirés,
+--- longueur bornée. Les valeurs venant d'un client (clés de props, noms de joueur)
+--- ne peuvent ainsi ni casser une ligne ni déborder.
+function U.cleanText(value, maxLen)
+    local s = tostring(value):gsub('[%c]', ' ')
+    maxLen = maxLen or 200
+    if #s > maxLen then s = s:sub(1, maxLen) .. '…' end
+    return s
 end
 
 function U.normalizePlate(plate)

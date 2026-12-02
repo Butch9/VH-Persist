@@ -55,7 +55,7 @@ Un véhicule persistant n'existe comme **entité** que près d'un joueur. Le res
 
 | Ressource | Rôle | Obligatoire |
 |---|---|---|
-| FXServer **récent** + OneSync (Infinity) | `CreateVehicleServerSetter`, `SetEntityOrphanMode` | oui |
+| FXServer artifact **≥ 10731** + OneSync (Infinity) | `CreateVehicleServerSetter`, `SetEntityOrphanMode` (imposé par `fxmanifest.lua`, même minimum que qbx_core) | oui |
 | `ox_lib` | callbacks, menus, cache, logger | oui |
 | `oxmysql` (MariaDB 10.6+) | base de données | oui |
 | `qbx_core` | joueurs, table des véhicules | oui |
@@ -74,6 +74,13 @@ Aucune modification des ressources Qbox n'est nécessaire.
    ```cfg
    ensure qbx_persistence
 
+   # Requis par ox_lib (souvent déjà présent) : permet à ox_lib d'ajouter les ACE.
+   # Sans cette ligne, l'ACE staff n'est pas posée et TOUTES les commandes staff sont refusées.
+   add_ace resource.ox_lib command.add_ace allow
+
+   # La persistance intégrée de qbx_core doit rester désactivée (sinon doublons).
+   setr qbx:enableVehiclePersistence false
+
    # Optionnel : webhook Discord pour les logs staff/sécurité.
    # Utiliser « set », PAS « setr » : l'URL ne doit pas être envoyée aux clients.
    set qbx_persistence_webhook "https://discord.com/api/webhooks/..."
@@ -87,21 +94,23 @@ Aucune modification des ressources Qbox n'est nécessaire.
 
 ## 4. Configuration
 
-Tout se règle dans **`config.lua`**, entièrement commenté en français. Ce fichier est partagé avec les clients : n'y mettez aucun secret.
+Tout se règle dans deux fichiers entièrement commentés en français :
+- **`config/shared.lua`** : envoyé aux clients. Uniquement ce dont le client a besoin (langue, adaptateurs, chunks, déformation, déclencheurs de snapshot, commande joueur).
+- **`config/server.lua`** : jamais envoyé aux clients. Seuils de sécurité, exclusions, politiques, SQL, streaming, commandes staff. Un tricheur ne peut pas les lire.
 
 | Section | Contenu |
 |---|---|
 | `Debug`, `Locale` | logs détaillés ; langue `fr` / `en` / `auto` |
 | `Bridge` | adaptateur choisi par catégorie (framework, garage, clés, carburant, kilométrage, logs) |
-| `Garage` | table/colonnes de `player_vehicles`, valeurs de `state`, garage fourrière, cache d'état |
+| `Garage` | table/colonnes de `player_vehicles`, valeurs de `state`, garage fourrière, cache d'état, garde-fou de purge au démarrage |
 | `Keys`, `Database` | remise des clés au respawn ; installation auto des tables |
 | `Chunks` | taille des chunks, grille fine (cellules de 50 m) pour l'évaluation des joueurs en mouvement |
 | `Streaming` | rayons de spawn/despawn, intervalles, budgets, plafonds, timeouts |
 | `Save` | auto-persistance, intervalle de flush, déclencheurs client |
 | `Deformation` | grille d'échantillonnage, compression, réglages de réapplication |
-| `AntiDupe` | types de population ignorés par le suivi des plaques (trafic PNJ) |
+| `AntiDupe` | types de population ignorés par le suivi des plaques (trafic PNJ) ; sort des clones de plaque créés par un client (`clientCopies`) |
 | `Exclusions` | buckets, plages de buckets et zones (altitude, boîte, sphère) sans persistance : shells, intérieurs |
-| `Policies` | détruit / eau / abandon / suppression externe, prix fourrière |
+| `Policies` | détruit / eau (confirmée par la position serveur : `waterMaxZ`, `waterZones`) / abandon / suppression externe, prix fourrière |
 | `Cache` | taille du cache LRU des données lourdes |
 | `Security` | distances, taille max des props, rate limits, seuil d'alerte |
 | `Permissions`, `Commands`, `Admin`, `LoadTest`, `Logs` | ACE, noms des commandes, panneau, test de charge, webhook |
@@ -150,6 +159,10 @@ local saved = exports.qbx_persistence:ForceSave(persistentId)
 
 -- Résumé d'un véhicule
 local rec = exports.qbx_persistence:GetRecord(persistentId)
+
+-- État de la ressource (monitoring) : { ready, error, vehicles, live, dirty, flushFailures,
+-- quarantined, pendingDeletes, snapshotQueue, startedAt }. ready = false → la ressource est inactive.
+local status = exports.qbx_persistence:GetStatus()
 ```
 Codes d'erreur de `SetPersistent` : `invalid_entity`, `already_persistent`, `excluded_zone`, `invalid_plate`, `busy`, `plate_conflict`, `model_mismatch`, `db_error`, `not_persistent`, `error`.
 
@@ -188,6 +201,8 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | `client/` | `apply`, `snapshot`, `deformation`, `menus`, `debug`, `main` |
 | `bridge/` | un adaptateur par ressource externe (`<catégorie>/<nom>/server.lua` et `client.lua`) |
 | `shared/` | utilitaires (chunks, JSON canonique), locales |
+| `config/` | `shared.lua` (envoyé aux clients), `server.lua` (serveur seulement) |
+| `sql/migrations/` | schéma versionné, appliqué au démarrage (`persist_schema`) |
 
 **Écrire un adaptateur** : créer `bridge/<catégorie>/<nom>/server.lua` (et `client.lua` pour `fuel` et `mileage`) avec la même interface que l'adaptateur existant (documentée en tête de chaque fichier), puis mettre `Config.Bridge.<catégorie> = '<nom>'`.
 
@@ -226,15 +241,19 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 ## 9. Sécurité
 
 - **Serveur autoritaire.** Seuls 3 events réseau existent (`server:snapshot`, `server:applied`, `server:candidate`). Aucun ne permet de spawner, déplacer ou supprimer un véhicule. Les callbacks staff revérifient l'ACE à chaque appel.
-- **Validation** : netId, `persistentId` (statebag ↔ index serveur), émetteur propriétaire réseau ou conducteur, distance, plaque et modèle (comparés au record **et** à l'entité réelle), jeton d'application, correction de position limitée à 50 m.
+- **Validation** : netId, `persistentId` (statebag ↔ index serveur), émetteur propriétaire réseau ou conducteur, distance, plaque et modèle (comparés au record **et** à l'entité réelle), jeton d'application, correction de position (nombres finis, 50 m, altitude plausible), réponse à une demande serveur liée au véhicule demandé.
 - **Assainissement des props** : liste blanche typée et bornée (mods −1..255, couleurs, santés −4000..1000, carburant, extras, vitres/portes/pneus…). Les clés inconnues ne sont gardées que si ce sont de petits scalaires. Taille JSON maximale de 16 Ko. Les déformations sont validées strictement (grille, index, bornes, taille).
-- **Rate limiting** par seau à jetons, par joueur et par point d'entrée. Au-delà de 10 rejets en 5 minutes, une alerte est émise (log + webhook).
+- **Rate limiting** par seau à jetons, par joueur et par point d'entrée, appliqué **avant** toute journalisation (un envoi mal formé ou un non-staff qui spamme ne peut pas inonder les logs). Au plus 10 lignes de sécurité par joueur et par 5 minutes, puis une seule alerte (log + webhook).
+- **Logs** : texte venant d'un client (nom, clés de props) nettoyé et tronqué ; webhook avec mentions désactivées (`allowed_mentions`), file plafonnée à 200 messages.
+- **Politiques** : « détruit » et « dans l'eau » ne sont appliqués que si le serveur le confirme (santé du moteur ; position sous le niveau de la mer ou dans une `waterZone`). Un client ne peut pas faire partir le véhicule d'un autre joueur en fourrière.
 - **Anti-dupe** :
   - l'état garage est revérifié avant chaque spawn ;
   - un véhicule rangé ou en fourrière perd sa persistance ;
-  - si un véhicule non persistant portant la même plaque est déjà en jeu, la copie la plus récente gagne et l'autre est supprimée ;
+  - si un véhicule non persistant portant la même plaque est déjà en jeu : une copie **créée par le serveur** (garage) gagne ; une copie **créée par un client** (executor) est un clone, elle ne remplace jamais le vrai véhicule, est supprimée (`AntiDupe.clientCopies`) et signalée ;
   - une plaque clonée sur un autre modèle est refusée.
 - **Incohérences** journalisées : plaque modifiée, modèle différent, véhicule téléporté (plus de 250 m en un tick).
+- **Statebags** : `set sv_stateBagStrictMode true` empêche les clients d'écrire les statebags d'entité. La ressource ne s'en sert pas pour sa sécurité (chaque statebag est recoupé avec l'index serveur), mais c'est une bonne protection générale. À tester avec vos autres scripts avant de l'activer (voir checklist).
+- **Confiance assumée** : le propriétaire réseau rapporte les props (mods, santé) comme pour qbx_garages ; le carburant vient d'ox_fuel (alimenté par le client). Les exports serveur (`SetPersistent`, `ForceSave`…) sont ouverts à toutes les ressources serveur.
 
 ---
 
@@ -274,13 +293,16 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Locales | JSON dans `locales/`, chargeur interne | `Config.Locale = 'fr'` impose le français indépendamment de la convar globale `ox:locale` |
 | Auto-persistance | Quand le conducteur descend d'un véhicule possédé « sorti » | aucune modification de qbx_garages |
 | Suppression externe (`/dv`…) | Réapparition (`Policies.externalDelete = 'respawn'`) | seuls `/unpersist`, le garage ou la fourrière retirent la persistance |
-| Détruit / eau | Fourrière (500 $) après 30 s | validé en phase 1 |
+| Détruit / eau | Fourrière (500 $) après 30 s, seulement si le serveur confirme (santé moteur, position dans l'eau) | validé en phase 1 ; confirmation serveur ajoutée en 2.0.0 (audit) |
 | Abandon | 7 jours, fourrière ; véhicules staff exclus | validé en phase 1 |
 | Véhicules staff + fourrière | Suppression de la persistance | pas de ligne `player_vehicles` |
 | `last_interaction` | Mis à jour quand le conducteur descend ou coupe le moteur | « interaction » = usage réel |
-| Webhook | Convar serveur `set` | `config.lua` est envoyé aux clients |
+| Config | `config/shared.lua` (client) + `config/server.lua` (serveur seulement) | les seuils de sécurité et zones ne doivent pas être lisibles par un tricheur |
+| Webhook | Convar serveur `set` | jamais écrit dans un fichier de la ressource |
 | Permissions | `lib.addCommand restricted` + ACE `qbx_persistence.staff` | ACE natif, compatible avec les permissions Qbox |
-| Hash de modèle | Normalisé en entier signé 32 bits | les natifs peuvent renvoyer la forme signée ou non signée |
+| Hash de modèle / de props | Normalisés en entier signé 32 bits | les natifs peuvent renvoyer la forme signée ou non signée ; colonnes `INT` signées |
+| Échec d'écriture | Lot rejoué véhicule par véhicule ; 3 échecs → mis de côté 10 min + alerte ; suppression en échec rejouée | un enregistrement fautif ne bloque plus les autres |
+| Démarrage | Protégé : une erreur rend la ressource inactive avec un message clair (`GetStatus().ready = false`) ; purge annulée si > 50 % (et > 10) des véhicules joueurs ne sont plus « sortis » | évite une ressource à moitié démarrée et une purge de masse sur une requête garage cassée |
 | Ressource | À la racine du dépôt | validé en phase 1 |
 | Trafic PNJ | Jamais persistant automatiquement ; plaques non suivies par l'anti-doublon (types de population 1–5) | un véhicule du trafic n'est jamais un véhicule de garage ; évite des centaines de lectures par minute |
 | Shells / intérieurs | Exclus de la persistance (buckets + zones) ; le garage du shell est géré par le script de logement comme un garage classique | un shell n'existe que quand quelqu'un est dedans et son sol n'est pas vu comme le sol de la map : y persister des véhicules les ferait tomber ou les déplacerait |
@@ -292,7 +314,11 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 À vérifier sur le vrai serveur (les points `À VÉRIFIER` du code sont repris ici) :
 
 **Environnement**
-- [ ] Version d'artifact FXServer avec `SetEntityOrphanMode` et `CreateVehicleServerSetter` (récente), OneSync Infinity actif.
+- [ ] Artifact FXServer ≥ 10731 et OneSync actif (sinon la ressource refuse de démarrer : `dependencies` du manifest). À VÉRIFIER : `SetEntityOrphanMode` présent sur cet artifact.
+- [ ] `add_ace resource.ox_lib command.add_ace allow` dans `server.cfg` : `/padmin` fonctionne pour un admin.
+- [ ] `qbx:enableVehiclePersistence` à `false` (sinon avertissement au démarrage et doublons).
+- [ ] `exports.qbx_persistence:GetStatus().ready == true` après le démarrage.
+- [ ] Optionnel : `set sv_stateBagStrictMode true`, puis vérifier que ox_fuel (carburant à la pompe), qbx_vehiclekeys et vos autres scripts fonctionnent toujours.
 - [ ] `oxmysql` connecté à MariaDB 10.6+. Le compte SQL peut faire `CREATE TABLE`, sinon importer `sql/migrations/` dans l'ordre.
 - [ ] Ordre des `ensure` respecté.
 
@@ -316,6 +342,8 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - [ ] `GetVehicleType` serveur sur une entité existante (chaîne `automobile`, `bike`…).
 - [ ] Épave : `GetVehicleEngineHealth` ≈ −4000 ou `GetEntityHealth` = 0 côté serveur après une explosion.
 - [ ] `CreateVehicleServerSetter` avec un modèle inexistant : le client filtre déjà avec `IsModelInCdimage`.
+- [ ] `NetworkGetFirstEntityOwner` : renvoie −1 (ou 0) pour un véhicule créé par le serveur (garage, `/pspawn`) et l'id du joueur pour un véhicule créé côté client. Sinon les clones de plaque ne sont pas reconnus (le vrai véhicule reste néanmoins protégé dans le chemin `candidate`).
+- [ ] Eau : position z d'un véhicule coulé au port (doit être ≤ `Policies.waterMaxZ`) ; déclarer les lacs dans `Policies.waterZones`.
 - [ ] `GetEntityPopulationType` côté serveur : le trafic PNJ doit renvoyer 1 à 5, les véhicules de scripts (garages) 7.
   Vérifier avec `/pprofile` → « véhicules PNJ ignorés (anti-dupe) » qui augmente avec le trafic.
   En cas de doute : `AntiDupe.ignorePopulationTypes = {}` (tout suivre, comportement d'origine).
@@ -348,13 +376,13 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Lint | `luacheck` + `.luacheckrc` | variables, portée ; chaque natif utilisé est listé après relecture, un natif inconnu ou mal orthographié déclenche un avertissement |
 | Cohérence | `tools/check.sh` | locales FR/EN identiques et complètes, events/callbacks émis ↔ enregistrés |
 | Unitaires | `tools/test_pure.lua` | chunks, hash, JSON canonique, empreinte rapide, index spatial, compteurs par chunk, LRU (29 tests) |
-| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports (109 scénarios, dont la cohérence des index et /pprofile) |
-| Client simulé | `tools/client_test.lua` | application des props, position (sous la map / eau / pont), déformation (format compatible avec le validateur serveur, réapplication), snapshots (sortie, moteur, dégâts, demande), menus, overlay, aucun thread au repos (49 tests) |
+| Serveur simulé | `tools/sim_test.lua` | streaming, file, plafonds, hystérésis, anti-dupe, write-behind, snapshot de despawn, lissage des snapshots, sécurité, politiques, exclusions, exports, audit de sécurité (eau falsifiée, clone de plaque, demandes croisées, corrections NaN, spam de logs, webhook), démarrage (139 scénarios) |
+| Client simulé | `tools/client_test.lua` | application des props, position (sous la map / eau / pont), déformation (format compatible avec le validateur serveur, réapplication), snapshots (sortie, moteur, dégâts, demande), menus, overlay, aucun thread au repos, config client sans réglage serveur (61 tests) |
 | Resmon simulé | `tools/resmon_sim.lua` | coût CPU par image dans 13 scénarios serveur/client, comparé aux cibles (voir docs/RESMON.md). Lancé par `RESMON=1 ./tools/check.sh` (≈ 5 min) |
-| Fuzz | `tools/fuzz_test.lua [graine]` | JSON canonique (aller-retour, ordre des clés), assainissement des props et de la déformation sur des milliers d'entrées aléatoires et hostiles (5 graines) |
-| SQL réel | `tools/db_test.lua` | requêtes réelles contre MariaDB : installation idempotente, index, lots, rollback, adaptateur garage sur le schéma `player_vehicles` de qbx_vehicles, clé étrangère optionnelle, injection (46 tests). Ignoré si aucun MariaDB local ; utilise une base dont le nom contient `test` |
+| Fuzz | `tools/fuzz_test.lua [graine]` | JSON canonique (aller-retour, ordre des clés), assainissement des props et de la déformation, corrections de position (NaN, infinis), texte des logs, sur des milliers d'entrées aléatoires et hostiles (5 graines) |
+| SQL réel | `tools/db_test.lua` | requêtes réelles contre MariaDB : installation idempotente, index, lots, rollback, adaptateur garage sur le schéma `player_vehicles` de qbx_vehicles, clé étrangère optionnelle, injection, isolation d'un enregistrement fautif (z NaN / infini / hors plage), mise de côté, suppressions rejouées (61 tests). Ignoré si aucun MariaDB local ; utilise une base dont le nom contient `test` |
 
-**Vérification automatique** : `.github/workflows/check.yml` lance `./tools/check.sh` à chaque push (avec une base MariaDB de test). Un push qui casse un test apparaît en rouge sur GitHub.
+**Vérification automatique** : `.github/workflows/check.yml` lance `./tools/check.sh` à chaque push sur `main` et chaque pull request, sur MariaDB 10.6 et 10.11 (jeton en lecture seule, action épinglée par SHA, luacheck en version fixe). Un push qui casse un test apparaît en rouge sur GitHub. Pour qu'un rouge **bloque** un push, activer une règle de protection de branche sur `main` (Settings → Branches) exigeant ce check.
 
 **Versions** : `version` dans `fxmanifest.lua` (SemVer) et [`CHANGELOG.md`](CHANGELOG.md) pour chaque version.
 
@@ -366,7 +394,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - Serveur autoritaire : seuls 3 events réseau, validés et limités en débit. Permissions ACE, requêtes SQL paramétrées.
 - Tables indexées par joueur ou par entité nettoyées à la déconnexion ou à la suppression (pas de fuite mémoire).
 - Pas de parcours de tous les véhicules dans les chemins fréquents : index par chunk, par propriétaire et par plaque.
-- Schéma SQL versionné (`sql/migrations/`), config entièrement commentée, aucun secret dans les fichiers partagés.
+- Schéma SQL versionné (`sql/migrations/`), config entièrement commentée et séparée client / serveur, aucun secret ni seuil de sécurité dans les fichiers envoyés aux clients.
 
 - `tools/sim/runtime.lua` simule le runtime FiveM (threads, temps virtuel, entités, propriétaire réseau = joueur le plus proche, statebags, oxmysql, ox_lib). Ce n'est **pas** une émulation de GTA/OneSync : il vérifie la logique. Le rendu, la physique et les vrais natifs restent couverts par [`TESTS.md`](TESTS.md).
 
@@ -384,3 +412,8 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Doublons | vérifier l'ordre « ranger » de qbx_garages (checklist) et les logs `anti-dupe` |
 | Un véhicule perd sa persistance sans raison | log `exclusion … entré dans « zone »` : zone ou bucket exclu trop large dans `Config.Exclusions` |
 | `resmon` élevé | `/pprofile` : regarder le pire tick du streamer, la file et le flush ; augmenter `tickInterval`, réduire les plafonds |
+| `démarrage interrompu` / ressource inactive | message juste au-dessus dans la console (base, `Config.Garage`…) ; `GetStatus().error` ; corriger puis `restart qbx_persistence` |
+| `boot:alert … purge annulée` | la table des garages dit que la plupart des véhicules ne sont plus « sortis » : vérifier `Config.Garage` (table, colonnes, valeurs de `state`). Rien n'a été supprimé |
+| `save:failed … mis de côté` | un véhicule n'arrive pas à s'écrire en base (valeur invalide, contrainte) : erreur oxmysql dans la console ; il est retenté toutes les 10 min sans bloquer les autres |
+| Commandes staff refusées à un admin | `add_ace resource.ox_lib command.add_ace allow` manquant dans `server.cfg` |
+| Véhicule dans l'eau jamais envoyé en fourrière | position non confirmée : régler `Policies.waterMaxZ` ou déclarer le plan d'eau dans `Policies.waterZones` |

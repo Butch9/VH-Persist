@@ -6,21 +6,29 @@
     périodique, découpé dans le temps, regroupe les records sales dans des
     transactions. Les snapshots clients sont reçus par server/snapshots.lua.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local Store = require 'server.store'
 local DB = require 'server.db'
+local Bridge = require 'bridge.server'
 
 local F, D = Store.F, Store.D
 
 local Saver = {
     dirtySet = {},  -- id -> true
     dirtyCount = 0,
-    stats = { flushes = 0, lastFlushMs = 0, lastFlushRecords = 0, lastFlushQueries = 0, failures = 0 },
+    pendingDeletes = {}, -- id -> true : suppressions SQL en échec, rejouées au flush suivant
+    stopping = false,    -- arrêt de la ressource : plus aucun accès base bloquant
+    stats = { flushes = 0, lastFlushMs = 0, lastFlushRecords = 0, lastFlushQueries = 0, failures = 0,
+        quarantined = 0, deletesPending = 0 },
 }
 
 -- Nombre max de records par transaction (évite les transactions géantes)
 local BATCH_RECORDS = 200
+-- Un record qui échoue seul QUARANTINE_AFTER fois de suite est mis de côté QUARANTINE_MS
+-- (il ne bloque plus les autres, il est retenté ensuite) et une alerte est journalisée.
+local QUARANTINE_AFTER = 3
+local QUARANTINE_MS = 600000
 
 -------------------------------------------------------------------------------
 -- Écriture
@@ -63,6 +71,51 @@ local function clearDirtyEntry(id)
     end
 end
 
+--- Suppression SQL en échec (Persist.unregister) : rejouée au prochain flush, sinon
+--- le véhicule réapparaîtrait au redémarrage.
+function Saver.deferDelete(id)
+    if not Saver.pendingDeletes[id] then
+        Saver.pendingDeletes[id] = true
+        Saver.stats.deletesPending = Saver.stats.deletesPending + 1
+    end
+end
+
+local function deleteQueries()
+    local out, ids = {}, {}
+    for id in pairs(Saver.pendingDeletes) do
+        out[#out + 1] = { query = DB.Q.delete, values = { id } }
+        ids[#ids + 1] = id
+    end
+    return out, ids
+end
+
+local function retryDeletes()
+    if not next(Saver.pendingDeletes) then return true end
+    local queries, ids = deleteQueries()
+    if not DB.transaction(queries) then return false end
+    for i = 1, #ids do Saver.pendingDeletes[ids[i]] = nil end
+    Saver.stats.deletesPending = 0
+    U.info('%d suppression(s) en attente rejouée(s)', #ids)
+    return true
+end
+
+local function onRecordSaved(rec)
+    if rec.saveFailures then
+        rec.saveFailures, rec.quarantinedUntil = nil, nil
+    end
+end
+
+local function onRecordFailed(rec, bits)
+    Saver.markDirty(rec, bits)
+    rec.saveFailures = (rec.saveFailures or 0) + 1
+    if rec.saveFailures >= QUARANTINE_AFTER and not rec.quarantinedUntil then
+        rec.quarantinedUntil = GetGameTimer() + QUARANTINE_MS
+        Saver.stats.quarantined = Saver.stats.quarantined + 1
+        Bridge.logs.log(0, 'save:failed', ('véhicule %s (%s) : %d échecs d\'écriture, mis de côté %d min'):format(
+            rec.id, tostring(rec.plate), rec.saveFailures, QUARANTINE_MS // 60000))
+    end
+end
+
 --- Écrit immédiatement un record (ForceSave). Bloquant.
 function Saver.flushRecord(rec)
     local bits = rec.dirty
@@ -72,15 +125,18 @@ function Saver.flushRecord(rec)
     local queries = {}
     Saver.buildQueries(rec, bits, queries)
     local ok = DB.transaction(queries)
-    if not ok then
-        Saver.markDirty(rec, bits)
+    if ok then
+        onRecordSaved(rec)
+    else
+        onRecordFailed(rec, bits)
         U.warn('échec d\'écriture du véhicule %s', rec.id)
     end
     return ok
 end
 
---- Construit les lots de requêtes à partir des records sales et vide le set.
---- Renvoie { { queries = {...}, recs = { {rec, bits}, ... } }, ... }
+--- Regroupe les records sales en lots et vide le set. Les requêtes sont construites
+--- au moment de l'écriture (un record supprimé entre-temps est ignoré).
+--- Renvoie { { {rec, bits}, ... }, ... }
 --- slices = true : on cède la main régulièrement (flush périodique, sans pic)
 local function collectBatches(slices)
     local batches, current = {}, nil
@@ -89,50 +145,78 @@ local function collectBatches(slices)
     for id in pairs(Saver.dirtySet) do n = n + 1 ids[n] = id end
     Saver.dirtySet = {}
     Saver.dirtyCount = 0
+    local now = GetGameTimer()
     for i = 1, n do
         if slices and i % 20 == 0 then Wait(100) end -- 200 fiches/s : pas de pic visible
         local id = ids[i]
         local rec = Store.records[id]
         if rec and not rec.removed and rec.dirty ~= 0 then
-            if not current or #current.recs >= BATCH_RECORDS then
-                current = { queries = {}, recs = {} }
-                batches[#batches + 1] = current
+            if rec.quarantinedUntil and rec.quarantinedUntil > now and not Saver.stopping then
+                Saver.markDirty(rec, 0) -- mis de côté : reste sale, retenté plus tard
+            else
+                if not current or #current >= BATCH_RECORDS then
+                    current = {}
+                    batches[#batches + 1] = current
+                end
+                local bits = rec.dirty
+                rec.dirty = 0
+                -- re-marqué pendant qu'on cédait la main : retiré du nouveau set (traité ici)
+                clearDirtyEntry(id)
+                current[#current + 1] = { rec, bits }
             end
-            local bits = rec.dirty
-            rec.dirty = 0
-            -- re-marqué pendant qu'on cédait la main : retiré du nouveau set (traité ici)
-            if Saver.dirtySet[id] then
-                Saver.dirtySet[id] = nil
-                Saver.dirtyCount = Saver.dirtyCount - 1
-            end
-            Saver.buildQueries(rec, bits, current.queries)
-            current.recs[#current.recs + 1] = { rec, bits }
         end
     end
     return batches
+end
+
+--- Requêtes d'une liste de { rec, bits } (records supprimés ignorés).
+local function batchQueries(items)
+    local queries = {}
+    for i = 1, #items do
+        local rec = items[i][1]
+        if not rec.removed then Saver.buildQueries(rec, items[i][2], queries) end
+    end
+    return queries
 end
 
 local flushing = false
 
 local function doFlush(slices)
     local t0 = U.nowMs()
+    local allOk = retryDeletes()
     local batches = collectBatches(slices)
-    local records, queries, allOk = 0, 0, true
+    local records, queries = 0, 0
 
     for i = 1, #batches do
-        local batch = batches[i]
-        local ok = DB.transaction(batch.queries)
-        if ok then
-            records = records + #batch.recs
-            queries = queries + #batch.queries
+        local items = batches[i]
+        local q = batchQueries(items)
+        if DB.transaction(q) then
+            records = records + #items
+            queries = queries + #q
+            for j = 1, #items do onRecordSaved(items[j][1]) end
         else
+            -- Un seul record fautif ne doit pas bloquer les autres : écriture un par un
             allOk = false
             Saver.stats.failures = Saver.stats.failures + 1
-            for j = 1, #batch.recs do
-                local rec, bits = batch.recs[j][1], batch.recs[j][2]
-                Saver.markDirty(rec, bits)
+            local failedHere = 0
+            for j = 1, #items do
+                local rec, bits = items[j][1], items[j][2]
+                if not rec.removed then
+                    local one = {}
+                    Saver.buildQueries(rec, bits, one)
+                    if DB.transaction(one) then
+                        records = records + 1
+                        queries = queries + #one
+                        onRecordSaved(rec)
+                    else
+                        failedHere = failedHere + 1
+                        onRecordFailed(rec, bits)
+                    end
+                end
+                if slices and j % 20 == 0 then Wait(0) end
             end
-            U.warn('flush : échec d\'une transaction de %d requêtes (nouvel essai au prochain flush)', #batch.queries)
+            U.warn('flush : échec d\'un lot de %d véhicules, %d en échec après écriture un par un (nouvel essai au prochain flush)',
+                #items, failedHere)
         end
     end
 
@@ -147,7 +231,7 @@ end
 --- Flush par lots (bloquant). En cas d'échec, les bits sont restaurés.
 function Saver.flush(slices)
     if flushing then return false end
-    if Saver.dirtyCount == 0 then return true end
+    if Saver.dirtyCount == 0 and not next(Saver.pendingDeletes) then return true end
     flushing = true
     local ok, res = pcall(doFlush, slices)
     flushing = false
@@ -159,10 +243,27 @@ function Saver.flush(slices)
 end
 
 --- Flush non bloquant (arrêt de la ressource : on ne peut plus attendre).
+--- Chaque record part dans sa propre transaction : un record fautif ne fait pas perdre les autres.
 function Saver.flushAsync()
+    local sent = 0
+    local deletes = deleteQueries()
+    if #deletes > 0 then
+        DB.transactionAsync(deletes)
+        sent = sent + 1
+    end
     local batches = collectBatches()
-    for i = 1, #batches do DB.transactionAsync(batches[i].queries) end
-    return #batches
+    for i = 1, #batches do
+        local items = batches[i]
+        for j = 1, #items do
+            local one = {}
+            Saver.buildQueries(items[j][1], items[j][2], one)
+            if #one > 0 then
+                DB.transactionAsync(one)
+                sent = sent + 1
+            end
+        end
+    end
+    return sent
 end
 
 function Saver.start()
@@ -189,11 +290,14 @@ function Saver.readServerState(rec, entity)
 end
 
 --- Données lourdes du véhicule (cache LRU, sinon base). Bloquant en cas d'absence du cache.
+--- Renvoie nil pendant l'arrêt de la ressource si les données ne sont pas en cache
+--- (un accès base bloquerait le flush d'arrêt : le callback ne reviendrait jamais).
 function Saver.ensureHeavy(rec)
     local heavy = Store.getHeavy(rec.id)
     if heavy then return heavy end
+    if Saver.stopping then return nil end
     heavy = DB.loadHeavy(rec.id)
-    rec.deformHash = heavy.deform and GetHashKey(heavy.deform) or 0
+    rec.deformHash = heavy.deform and U.toSigned32(GetHashKey(heavy.deform)) or 0
     Store.putHeavy(rec.id, heavy)
     return heavy
 end

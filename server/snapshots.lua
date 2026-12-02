@@ -10,7 +10,7 @@
     Un snapshot identique au précédent est reconnu par son empreinte
     (U.fingerprint) sans assainissement ni sérialisation.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local Store = require 'server.store'
 local Bridge = require 'bridge.server'
@@ -58,10 +58,11 @@ local function ingestProps(src, rec, rawProps, fuel, mileage)
         Security.strike(src, 'props-too-large', ('véhicule %s : %d octets'):format(rec.id, #json))
         return nil, 'too_large'
     end
-    local hash = GetHashKey(json)
+    local hash = U.toSigned32(GetHashKey(json)) -- colonne INT signée, comme model_hash
     if hash == rec.propsHash then return 0 end
 
     local heavy = ensureHeavy(rec)
+    if not heavy then return nil, 'stopping' end
     if rec.removed then return nil, 'removed' end
     rec.propsHash = hash
     heavy.props = json
@@ -129,8 +130,9 @@ function Snapshots.ingest(src, rec, entity, reason, payload, pre)
         else
             rec.lastRawDeform = rawDeform
             local heavy = ensureHeavy(rec)
+            if not heavy then return false, 'stopping' end
             if rec.removed then return false, 'removed' end
-            local dhash = deform and GetHashKey(deform) or 0
+            local dhash = deform and U.toSigned32(GetHashKey(deform)) or 0
             if dhash ~= (rec.deformHash or 0) then
                 rec.deformHash = dhash
                 heavy.deform = deform or nil
@@ -302,10 +304,10 @@ function Snapshots.requestSnapshot(rec, timeout)
     return Citizen.Await(p)
 end
 
---- Une demande de snapshot est-elle en attente pour ce joueur ?
-function Snapshots.hasPending(src, reqId)
+--- Id du véhicule visé par la demande reqId en attente pour ce joueur, ou nil.
+function Snapshots.pendingFor(src, reqId)
     local req = pending[reqId]
-    return req ~= nil and req.src == src
+    return req and req.src == src and req.id or nil
 end
 
 --- Appelé par le handler réseau après ingestion d'un snapshot portant un reqId.

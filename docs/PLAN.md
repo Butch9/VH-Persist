@@ -190,7 +190,8 @@ Commandes (staff, ACE `group.admin` par défaut, toutes loguées) : `/persist`, 
 
 ```
 fxmanifest.lua          lua54, deps ox_lib / oxmysql / qbx_core
-config.lua              config partagée, entièrement commentée (FR)
+config/shared.lua       config envoyée aux clients (FR)
+config/server.lua       config serveur seulement : sécurité, SQL, politiques (FR)
 shared/utils.lua        maths chunks, JSON canonique, logs debug
 server/
   main.lua              boot, cycle de vie, hooks txAdmin
@@ -233,7 +234,7 @@ Les adaptateurs sont chargés via `require` (ox_lib) selon `Config.Bridge.*` ; a
 ## 8. Sécurité (phase 6)
 - Assainissement des props : liste blanche des clés ox_lib, types attendus, bornes (mods −1..255, couleurs, santés −4000..1000, carburant 0..100), **taille JSON max** (16 Ko par défaut). Rejet + log sinon.
 - Détection d'incohérences : plaque ou modèle différent du record, déplacement impossible (téléportation) → log, pas d'écrasement.
-- Logs staff : `lib.logger` + webhook Discord optionnel lu depuis une **convar serveur** (`set qbx_persistence_webhook ...`), pour que l'URL ne soit jamais envoyée aux clients (le `config.lua` est partagé).
+- Logs staff : `lib.logger` + webhook Discord optionnel lu depuis une **convar serveur** (`set qbx_persistence_webhook ...`), pour que l'URL ne soit jamais envoyée aux clients (la config partagée est envoyée aux clients).
 
 ## 9. Performances visées
 - Serveur < 0,5 ms : streamer incrémental (joueurs immobiles ignorés), despawn limité aux entités live, pas de `json.encode` en boucle, flush groupé.

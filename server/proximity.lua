@@ -8,7 +8,7 @@
       - chunks « proches d'un joueur » (despawn) recalculés seulement quand un
         joueur change de chunk ou de bucket
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 
 local cfg = config.Streaming

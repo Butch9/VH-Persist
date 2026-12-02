@@ -11,13 +11,14 @@
       AntiDupe.sweep(yield)           balayage périodique des véhicules en jeu
       AntiDupe.rebuild()              reconstruction complète de l'index
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local Store = require 'server.store'
 local Bridge = require 'bridge.server'
 local Persist = require 'server.persist'
+local Security = require 'server.security'
 
-local AntiDupe = { stats = { ambientIgnored = 0 } }
+local AntiDupe = { stats = { ambientIgnored = 0, clones = 0 } }
 
 local foreignPlates = {}   -- plaque -> entité
 local foreignByEntity = {} -- entité -> plaque
@@ -112,6 +113,23 @@ local function liveForeign(plate)
 end
 
 -------------------------------------------------------------------------------
+-- Clones : une entité créée par un CLIENT qui porte la plaque d'un véhicule
+-- persistant est un clone (un véhicule joueur est toujours créé par le serveur).
+-- Elle ne remplace jamais le vrai véhicule : supprimée ('delete') ou seulement signalée.
+-------------------------------------------------------------------------------
+local function handleClone(entity, plate, rec)
+    local creator = Security.createdByClient(entity)
+    if not creator then return false end
+    untrack(entity)
+    local action = config.AntiDupe.clientCopies
+    Security.strike(creator, 'anti-dupe', ('clone de la plaque %s (véhicule %s) créé côté client : %s'):format(
+        plate, rec.id, action == 'delete' and 'supprimé' or 'signalé'))
+    if action == 'delete' and DoesEntityExist(entity) then DeleteEntity(entity) end
+    AntiDupe.stats.clones = AntiDupe.stats.clones + 1
+    return true
+end
+
+-------------------------------------------------------------------------------
 -- Contrôles
 -------------------------------------------------------------------------------
 --- Un véhicule non persisté avec la même plaque est-il déjà en jeu ?
@@ -119,6 +137,9 @@ end
 function AntiDupe.checkBeforeSpawn(rec)
     local other = liveForeign(rec.plate)
     if not other then return true end
+    if handleClone(other, rec.plate, rec) then
+        return config.AntiDupe.clientCopies == 'delete' -- clone supprimé : le vrai véhicule peut apparaître
+    end
     untrack(other)
     if rec.vehicleId then
         -- sorti du garage entre-temps : l'entité vivante gagne, on lui transfère la persistance
@@ -136,7 +157,8 @@ end
 local sweepRejected, sweeps = {}, 0 -- entités déjà refusées (ex. plaque clonée sur un autre modèle)
 
 --- Filet de sécurité : un véhicule non persisté porte la plaque d'un véhicule
---- persistant en jeu (doublon). La copie récente (celle du joueur) gagne.
+--- persistant en jeu (doublon). Une copie créée par le serveur (garage) gagne ;
+--- une copie créée par un client est un clone (voir handleClone).
 --- yield : fonction appelée entre deux véhicules (étalement de la charge).
 function AntiDupe.sweep(yield)
     sweeps = sweeps + 1
@@ -150,6 +172,9 @@ function AntiDupe.sweep(yield)
         local candidate = rec and rec.spawnState == 'live' and foreignPlates[rec.plate]
         if candidate and not sweepRejected[candidate] then
             local other = liveForeign(rec.plate)
+            if other and handleClone(other, rec.plate, rec) then
+                other = nil
+            end
             if other then
                 sweepRejected[other] = true
                 CreateThread(function()

@@ -9,7 +9,7 @@
     Despawn : sauvegarde (snapshot si utile) puis suppression de l'entité.
     Adoption : au redémarrage de la ressource, les entités déjà en jeu sont reprises.
 ]]
-local config = require 'config'
+local config = require 'config.server'
 local U = require 'shared.utils'
 local Store = require 'server.store'
 local Bridge = require 'bridge.server'
@@ -127,7 +127,7 @@ function Spawner.spawn(rec)
 
     Store.setState(rec, 'spawning')
     local heavy = Saver.ensureHeavy(rec)
-    if rec.removed or rec.spawnState ~= 'spawning' then return false end
+    if not heavy or rec.removed or rec.spawnState ~= 'spawning' then return false end
 
     local entity = CreateVehicleServerSetter(rec.hash, rec.vtype, rec.x, rec.y, rec.z, rec.h)
     if not entity or entity == 0 then

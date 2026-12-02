@@ -2,7 +2,7 @@
     qbx_persistence — point d'entrée client.
     Aucune boucle permanente : uniquement des handlers d'événements.
 ]]
-local config = require 'config'
+local config = require 'config.shared'
 local Snapshot = require 'client.snapshot'
 local Apply = require 'client.apply'
 require 'client.menus'

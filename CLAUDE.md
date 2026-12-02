@@ -21,8 +21,15 @@
 - Incrémenter `version` dans `fxmanifest.lua` et compléter `CHANGELOG.md` à chaque livraison.
 - La CI (`.github/workflows/check.yml`) relance `./tools/check.sh` à chaque push : elle doit rester verte.
 
+## Configuration
+- `config/shared.lua` est envoyé aux clients : n'y mettre QUE ce dont le client a besoin.
+  Tout seuil de sécurité, zone, réglage SQL ou staff va dans `config/server.lua`.
+  Le test « config client sans section serveur » (tools/client_test.lua) le vérifie.
+
 ## Contraintes du projet
 - Ressource privée, Qbox (qbx_core), ox_lib, oxmysql, Lua 5.4. Aucune autre dépendance sans accord.
 - Ne jamais modifier les ressources externes : passer par un adaptateur `bridge/<catégorie>/<nom>/`.
 - Aucun natif inventé : en cas de doute, `-- À VÉRIFIER` + entrée dans la checklist d'intégration du README.
+- Ne jamais faire confiance à une valeur client pour une action qui touche le véhicule d'un AUTRE joueur
+  (fourrière, suppression, remplacement) : la confirmer par un état serveur.
 - Le propriétaire travaille depuis son téléphone : réponses courtes et structurées, détails dans les fichiers.
