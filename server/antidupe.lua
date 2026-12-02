@@ -64,7 +64,10 @@ end
 
 -- Plaque lue 1 s puis 5 s après la création (le temps que la ressource qui l'a créé la définisse)
 AddEventHandler('entityCreated', function(entity)
-    if GetEntityType(entity) ~= 2 then return end
+    -- L'entité peut déjà avoir été supprimée quand l'événement arrive (création puis
+    -- suppression immédiate, fréquente à la connexion d'un joueur) : GetEntityType
+    -- lèverait alors « Tried to access invalid entity ».
+    if not DoesEntityExist(entity) or GetEntityType(entity) ~= 2 then return end
     if AntiDupe.isAmbient(entity) then
         AntiDupe.stats.ambientIgnored = AntiDupe.stats.ambientIgnored + 1
         return

@@ -345,7 +345,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - [ ] `GetPlayer(src).PlayerData.citizenid` et `GetPlayerByCitizenId`.
 
 **Clés / carburant**
-- [ ] qbx_vehiclekeys : le propriétaire peut ouvrir et démarrer son véhicule après un respawn. Sinon, `Keys.giveToOwnerOnSpawn = true` et vérifier la signature `GiveKeys(source, vehicle, skipNotification)`.
+- [ ] qbx_vehiclekeys : le propriétaire peut ouvrir et démarrer son véhicule après un respawn. Le spawner pose la statebag serveur `vehicleid` (comme qbx_garages) et qbx_vehiclekeys en déduit la statebag `owner`. Sinon, `Keys.giveToOwnerOnSpawn = true` et vérifier la signature `GiveKeys(source, vehicle, skipNotification)`.
 - [ ] ox_fuel : le niveau est conservé (statebag `fuel`).
 
 **Natifs serveur**

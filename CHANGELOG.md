@@ -4,6 +4,29 @@ Format : une section par version (voir `version` dans `fxmanifest.lua`).
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure = changement incompatible
 (config, base, exports), mineure = fonctionnalité, correctif = bug.
 
+## 2.2.2 — 2026-12-02
+
+Constatés au premier test en jeu sur le serveur de test.
+
+### Corrigé
+- Clés : après un respawn (restart, retour à portée), le propriétaire n'avait plus les clés de son
+  véhicule. Le spawner pose désormais la statebag serveur non répliquée `vehicleid` sur un véhicule
+  possédé (respawn, et ré-adoption au restart de la ressource), comme qbx_garages : qbx_vehiclekeys
+  en déduit le propriétaire (statebag `owner`) et lui rend l'accès, même s'il se connecte après le
+  respawn. Jamais posée sur un véhicule staff.
+  Sans effet sur l'anti-doublon : l'entité est créée par le serveur, pour ce véhicule précis.
+- `SCRIPT ERROR: native GET_ENTITY_TYPE: Tried to access invalid entity` dans `server/antidupe.lua` :
+  `entityCreated` peut arriver pour une entité déjà supprimée (fréquent à la connexion d'un joueur).
+  Contrôle `DoesEntityExist` ajouté avant `GetEntityType`.
+
+### Tests
+- `tools/sim_tests/09_correctifs_2_2_2.lua` (10 tests) : `entityCreated` sur une entité disparue avec un
+  `GetEntityType` strict comme le vrai natif (le natif simulé renvoyait 0 et masquait le bug) ;
+  `vehicleid` posé au respawn et à la ré-adoption d'un véhicule possédé, absent pour un véhicule staff.
+- Resmon simulé : aucune différence sur les scénarios repos/action ; scénario « stress » +3 % de
+  natifs (une statebag par respawn de véhicule possédé). Le tableau de docs/RESMON.md n'est pas
+  remplacé : mesures relevées sur une autre machine (VPS plus lent, temps non comparables).
+
 ## 2.2.1 — 2026-12-02
 
 ### Corrigé

@@ -442,3 +442,15 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 - ▶ Se connecter, ouvrir F8 → ✔ aucune erreur `qbx_persistence` (en particulier pas de `global 'os'`
   ni de `module 'client.snapshot' not found`).
 - ▶ `/mesvehicules` → ✔ le menu s'ouvre (preuve que les modules client sont chargés).
+
+## Version 2.2.2 (2026-12-02)
+
+### D.2 Clés après respawn
+- ▶ Véhicule perso persistant, verrouillé. `restart qbx_persistence` (ou s'éloigner > despawnRadius puis revenir).
+- ✔ Le propriétaire déverrouille et démarre son véhicule sans `/addkeys` ni message « pas les clés ».
+- ▶ Se déconnecter, faire réapparaître le véhicule avec un autre joueur, se reconnecter → ✔ même résultat.
+- ▶ Un autre joueur (non propriétaire) essaie → ✔ il n'a pas les clés.
+- ▶ Ranger ce véhicule dans un garage qbx_garages → ✔ accepté, persistance retirée (log `garage:garaged`).
+
+### D.3 Connexion d'un joueur
+- ▶ Se connecter avec la console serveur ouverte → ✔ aucune `SCRIPT ERROR … invalid entity` de qbx_persistence.
