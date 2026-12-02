@@ -24,6 +24,7 @@ local Proximity = {
 local players = Proximity.players
 local playerIndex = {} -- bucket -> chunkKey -> { p, ... }
 local connected = {}   -- src -> true
+local connectedList, listDirty = {}, true -- liste reconstruite seulement à une arrivée / un départ
 
 -------------------------------------------------------------------------------
 -- Anneaux de chunks voisins : clé(cx+dx, cy+dy) = clé(cx, cy) + dx*65536 + dy,
@@ -76,12 +77,14 @@ end
 
 AddEventHandler('playerJoining', function()
     connected[tonumber(source)] = true
+    listDirty = true
 end)
 
 AddEventHandler('playerDropped', function()
     local src = tonumber(source)
     if src then
         connected[src] = nil
+        listDirty = true
         dropPlayer(src)
     end
 end)
@@ -89,16 +92,20 @@ end)
 --- Joueurs déjà connectés au démarrage de la ressource.
 function Proximity.start()
     for _, id in ipairs(GetPlayers()) do connected[tonumber(id)] = true end
+    listDirty = true
 end
 
 -------------------------------------------------------------------------------
 -- Rafraîchissement (une fois par tick du streamer)
 -------------------------------------------------------------------------------
---- Relit position, chunk et bucket des joueurs. yield : appelé entre deux joueurs.
+--- Relit position, chunk et bucket des joueurs. yield(true) : appelé tous les 8 joueurs.
 function Proximity.refresh(tickNo, yield)
     local anyMoved = false
-    local srcs = {}
-    for src in pairs(connected) do srcs[#srcs + 1] = src end
+    if listDirty then
+        connectedList, listDirty = {}, false
+        for src in pairs(connected) do connectedList[#connectedList + 1] = src end
+    end
+    local srcs = connectedList -- copie de fait : une arrivée remplace la liste, ne la modifie pas
     for si = 1, #srcs do
         local src = srcs[si]
         local known = players[src]
@@ -140,7 +147,7 @@ function Proximity.refresh(tickNo, yield)
                 dropPlayer(src) -- plus de ped (chargement, changement de personnage…)
             end
         end
-        yield()
+        if si & 7 == 0 then yield(true) end
     end
     if anyMoved or Proximity.layoutChanged then Proximity.moveEpoch = Proximity.moveEpoch + 1 end
 end

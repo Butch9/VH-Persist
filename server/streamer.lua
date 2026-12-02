@@ -64,9 +64,9 @@ local sliceBudget = cfg.sliceBudgetMs
 local function sliceBegin()
     slicer.prevSlices = math.max(slicer.slices, 1)
     slicer.slices, slicer.waited = 0, 0
-    slicer.waitMs = floor(cfg.tickInterval * 0.8 / slicer.prevSlices)
-    -- échéance : au-delà, les tranches restantes s'enchaînent image par image
-    slicer.deadline = GetGameTimer() + floor(cfg.tickInterval * 0.8)
+    slicer.waitMs = floor(cfg.tickInterval * 0.95 / slicer.prevSlices)
+    -- échéance : au-delà, les tranches restantes s'enchaînent image par image (95 % de l'intervalle)
+    slicer.deadline = GetGameTimer() + floor(cfg.tickInterval * 0.95)
     slicer.t = U.nowMs()
 end
 
@@ -151,6 +151,13 @@ local function neighbourSignature(p)
 end
 
 local function evalPlayer(p, now)
+    -- Plafond global atteint : aucun véhicule ne peut apparaître, inutile de trier des
+    -- candidats. Le joueur est marqué et ré-évalué dès qu'une place se libère (tick()).
+    if Store.liveCount + inflight >= cfg.maxSpawned then
+        p.capBlocked, p.more = true, false
+        return
+    end
+    p.capBlocked = nil
     local b = Store.chunks[p.bucket]
     if not b then return end
     local liveNear = 0
@@ -442,7 +449,7 @@ local function maintainOne(rec, entity, now, scheduled)
         moved = poll(rec, entity) or 0
         polled = true
         if rec.removed then return end
-        near = Proximity.isNear(rec.bucket, rec.ckey)
+        if moved > 0 then near = Proximity.isNear(rec.bucket, rec.ckey) end -- chunk peut avoir changé
     end
     if rec.spawnState ~= 'live' then return end
     if not rec.despawnBackoff or rec.despawnBackoff <= now then
@@ -470,12 +477,19 @@ local function liveMaintenance(tickNo)
 
     -- liste des véhicules à traiter (copiée : on peut céder la main pendant le parcours) :
     -- les chauds, la tranche de froids, et ceux des chunks qui ne sont plus proches d'un joueur
-    local ids, sched, n, added = {}, {}, 0, {}
+    local ids, sched, n = {}, {}, 0
+    -- « added » (anti-doublon de la liste) seulement s'il y a des véhicules en mouvement
+    -- ou des chunks quittés : au repos, la tranche de froids suffit
+    local added = (next(Store.hot) or left) and {} or nil
     for id in pairs(Store.hot) do n = n + 1 ids[n], sched[n], added[id] = id, true, true end
     local set = Store.liveSlices[slice]
     if set then
         for id in pairs(set) do
-            if not added[id] then n = n + 1 ids[n], sched[n], added[id] = id, true, true end
+            if not (added and added[id]) then
+                n = n + 1
+                ids[n], sched[n] = id, true
+                if added then added[id] = true end
+            end
         end
     end
     if left then
@@ -501,7 +515,7 @@ local function liveMaintenance(tickNo)
         elseif not entity then
             Store.hot[id] = nil
         end
-        maybeYield()
+        if i & 7 == 0 then maybeYield(true) end
     end
 end
 
@@ -530,6 +544,9 @@ local function tick()
     lastChunkVersion = Store.chunkVersion
     local list = {}
     for _, p in pairs(players) do list[#list + 1] = p end
+    -- places libérées sous le plafond global : les joueurs bloqués par le plafond sont
+    -- ré-évalués (au plus 8 par tick, la file de spawn sert les plus proches d'abord)
+    local unblockBudget = Store.liveCount + inflight < cfg.maxSpawned and 8 or 0
     for li = 1, #list do
         local p = list[li]
         if p.x and players[p.src] == p then
@@ -541,7 +558,9 @@ local function tick()
             local sig = p.evalSig
             if versionsChanged or p.ckey ~= p.evalKey then sig = neighbourSignature(p) end
             -- ré-évaluation forcée étalée : calée sur l'id du joueur (jamais synchronisée)
-            local force = (tickNo + p.src) % cfg.forceEvalEvery == 0
+            local unblock = p.capBlocked and unblockBudget > 0
+            if unblock then unblockBudget = unblockBudget - 1 end
+            local force = unblock or (tickNo + p.src) % cfg.forceEvalEvery == 0
                 or (p.retryAt and p.retryAt <= now) or p.more
             if force or moved2 > moveT2 or p.bucket ~= p.evalBucket or sig ~= p.evalSig then
                 p.retryAt = nil
@@ -553,7 +572,7 @@ local function tick()
                 p.evalSig = sig
                 evaluated = evaluated + 1
             end
-            maybeYield()
+            if li & 7 == 0 then maybeYield(true) end
         end
     end
     Streamer.stats.evaluated = evaluated
@@ -567,7 +586,7 @@ local function tick()
     tp = U.nowMs()
     if tickNo % 10 == 0 and Store.liveCount > 0 then AntiDupe.sweep(maybeYield) end
     ph.sweep = ph.sweep + (U.nowMs() - tp - (slicer.waited - w3))
-    if tickNo % 60 == 0 then CreateThread(AntiDupe.rebuild) end
+    if tickNo % 400 == 0 then CreateThread(AntiDupe.rebuild) end -- ≈ 10 min (filet de sécurité)
 
     local dt = U.nowMs() - t0 - slicer.waited
     Streamer.stats.lastTickMs = dt

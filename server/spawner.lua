@@ -130,6 +130,7 @@ function Spawner.spawn(rec)
     if not heavy or rec.removed or rec.spawnState ~= 'spawning' then return false end
 
     local entity = CreateVehicleServerSetter(rec.hash, rec.vtype, rec.x, rec.y, rec.z, rec.h)
+    rec.spawnedAt = GetGameTimer() -- (anti-doublon : course avec une sortie de garage simultanée)
     if not entity or entity == 0 then
         U.warn('CreateVehicleServerSetter a échoué pour le véhicule %s (modèle %s, type %s)', rec.id, rec.model, rec.vtype)
         Store.setState(rec, 'data')

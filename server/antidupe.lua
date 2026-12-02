@@ -77,7 +77,9 @@ AddEventHandler('entityRemoved', function(entity)
     if foreignByEntity[entity] then untrack(entity) end
 end)
 
---- Reconstruction complète de l'index, étalée (100 véhicules par image). Bloquant.
+--- Reconstruction complète de l'index (filet de sécurité si un événement a été manqué),
+--- très étalée : 8 véhicules toutes les 100 ms (≈ 10 s pour 800 véhicules), sans pic.
+--- Les véhicules suivis par événement pendant la reconstruction sont conservés. Bloquant.
 function AntiDupe.rebuild()
     local vehicles = GetAllVehicles()
     local fresh, freshByEntity = {}, {}
@@ -90,7 +92,14 @@ function AntiDupe.rebuild()
                 freshByEntity[veh] = plate
             end
         end
-        if i % 100 == 0 then Wait(0) end
+        if i % 8 == 0 then Wait(100) end
+    end
+    -- créés pendant le parcours (suivis par entityCreated) : gardés
+    for veh, plate in pairs(foreignByEntity) do
+        if not freshByEntity[veh] and not Store.byEntity[veh] and DoesEntityExist(veh) then
+            fresh[plate] = veh
+            freshByEntity[veh] = plate
+        end
     end
     foreignPlates, foreignByEntity = fresh, freshByEntity
 end
@@ -167,23 +176,37 @@ function AntiDupe.checkBeforeSpawn(rec)
 end
 
 local sweepRejected, sweeps = {}, 0 -- copies déjà signalées (mode 'log')
+-- Fenêtre de course : une copie prouvée (garage) apparue pendant que le streamer faisait
+-- apparaître le véhicule persistant (index pas encore à jour) gagne si notre entité a moins de 15 s.
+local RACE_MS = 15000
 
 --- Filet de sécurité : une entité non persistée porte la plaque d'un véhicule persistant
 --- EN JEU. Le véhicule persistant n'est jamais remplacé ; la copie est supprimée (ou signalée).
---- yield : fonction appelée entre deux véhicules (étalement de la charge).
+--- Parcourt les plaques NON persistées suivies (souvent peu nombreuses, trafic exclu) plutôt
+--- que tous les véhicules en jeu. yield : appelé entre deux véhicules (étalement).
 function AntiDupe.sweep(yield)
     sweeps = sweeps + 1
     if sweeps % 40 == 0 then sweepRejected = {} end
-    -- ids copiés : on cède la main pendant le parcours
-    local ids = {}
-    for id in pairs(Store.live) do ids[#ids + 1] = id end
-    for i = 1, #ids do
+    -- copie : on cède la main pendant le parcours
+    local plates, n = {}, 0
+    for plate in pairs(foreignPlates) do n = n + 1 plates[n] = plate end
+    for i = 1, n do
         yield()
-        local rec = Store.records[ids[i]]
-        local candidate = rec and rec.spawnState == 'live' and foreignPlates[rec.plate]
+        local plate = plates[i]
+        local id = Store.byPlate[plate]
+        local rec = id and Store.records[id]
+        local candidate = rec and rec.spawnState == 'live' and foreignPlates[plate]
         if candidate and not sweepRejected[candidate] then
-            local other = liveForeign(rec.plate)
-            if other and not handleCopy(other, rec.plate, rec, 'en jeu') then
+            local other = liveForeign(plate)
+            if other and rec.spawnedAt and GetGameTimer() - rec.spawnedAt < RACE_MS
+                and Persist.provenOrigin(other, rec) then
+                -- Course : le garage a sorti ce véhicule (origine prouvée) juste avant que le
+                -- streamer fasse apparaître la copie persistante. Le véhicule du garage gagne.
+                untrack(other)
+                Bridge.logs.log(0, 'anti-dupe', ('véhicule %s (%s) sorti du garage pendant son spawn : persistance transférée'):format(rec.id, plate))
+                Persist.unregister(rec.id, 'superseded', { deleteEntity = true })
+                CreateThread(function() Persist.register(other, {}) end)
+            elseif other and not handleCopy(other, plate, rec, 'en jeu') then
                 sweepRejected[other] = true
             end
         end

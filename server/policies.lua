@@ -17,13 +17,8 @@ local cfg = config.Policies
 
 local Policies = { stats = { applied = 0 } }
 
+-- (valeurs de cfg.destroyed / water / abandonAction validées au démarrage : server/configcheck.lua)
 local validActions = { impound = true, insurance = true, keep = true, delete = true }
-for _, key in ipairs({ 'destroyed', 'water', 'abandonAction' }) do
-    if not validActions[cfg[key]] then
-        U.warn('Policies.%s invalide (%s) : "impound" utilisé', key, tostring(cfg[key]))
-        cfg[key] = 'impound'
-    end
-end
 
 local function notifyOwner(rec, key, ...)
     if not rec.citizenid then return end
@@ -135,10 +130,10 @@ function Policies.checkAbandoned()
     if cfg.abandonDays <= 0 then return 0 end
     local limit = os.time() - cfg.abandonDays * 86400
     -- parcours par id (pas de pairs : on peut céder la main sans risque), étalé :
-    -- 200 ids toutes les 100 ms → 20 000 véhicules examinés en ~10 s
+    -- 40 ids toutes les 100 ms → 5 000 véhicules examinés en ~13 s, sans pic resmon
     local list = {}
     for id = 1, Store.maxId do
-        if id % 200 == 0 then Wait(100) end
+        if id % 40 == 0 then Wait(100) end
         local rec = Store.records[id]
         if rec and rec.spawnState == 'data' and rec.lastInteraction > 0 and rec.lastInteraction < limit
             and (rec.vehicleId or cfg.abandonStaff) and not U.hasFlag(rec.flags, F.TEST) then

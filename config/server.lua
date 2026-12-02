@@ -55,9 +55,9 @@ local server = {
     ---------------------------------------------------------------------------
     Streaming = {
         tickInterval       = 1500,  -- lecture des positions joueurs (1000–2000 conseillé)
-        -- Le travail d'un tick est découpé en tranches de N ms de CPU, réparties sur
-        -- l'intervalle : pas de pic visible dans resmon. 0.08 ≈ 0,005 ms affiché au repos.
-        sliceBudgetMs      = 0.08,
+        -- Le travail d'un tick est découpé en tranches de N ms de CPU, réparties sur 95 % de
+        -- l'intervalle : pas de pic visible dans resmon. 0.04 ≈ 0,004 ms affiché au repos (64 joueurs).
+        sliceBudgetMs      = 0.04,
         spawnRadius        = 150.0, -- un véhicule apparaît si un joueur est plus près que ça
         despawnRadius      = 200.0, -- …et disparaît si plus aucun joueur n'est plus près que ça (hystérésis)
         moveThreshold      = 40.0,  -- un joueur qui a bougé de moins que ça n'est pas ré-évalué (spawn à 150 m : marge suffisante)
