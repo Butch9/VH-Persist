@@ -267,6 +267,7 @@ check('flush suivant : OK', Saver.flush() == true and recS.dirty == 0)
 local recC = newRec({ plate = 'GOOD0001', x = 50.0 })
 recC.id = DB.insert(recC)
 Store.add(recC)
+-- Couche 1 : une position non finie / hors plage n'atteint jamais SQL (métadonnées écartées)
 for _, bad in ipairs({ 0 / 0, math.huge, 1e39 }) do
     recS.z = bad
     recC.x = recC.x + 1.0
@@ -274,9 +275,27 @@ for _, bad in ipairs({ 0 / 0, math.huge, 1e39 }) do
     Saver.markDirty(recC, Store.D.META)
     local okF = Saver.flush()
     local savedX = MySQL.single.await('SELECT x FROM persist_vehicles WHERE id = ?', { recC.id }).x
-    check('lot avec z=' .. tostring(bad) .. ' : échec signalé', okF == false)
-    check('lot avec z=' .. tostring(bad) .. ' : le voisin est quand même sauvé', math.abs(savedX - recC.x) < 0.01, savedX)
-    check('lot avec z=' .. tostring(bad) .. ' : le fautif reste à sauver', recS.dirty ~= 0)
+    local savedZ = MySQL.single.await('SELECT z FROM persist_vehicles WHERE id = ?', { recS.id }).z
+    check('position z=' .. tostring(bad) .. ' : flush sans erreur SQL', okF == true, lastError)
+    check('position z=' .. tostring(bad) .. ' : le voisin est sauvé', math.abs(savedX - recC.x) < 0.01, savedX)
+    check('position z=' .. tostring(bad) .. ' : valeur invalide jamais écrite', savedZ == savedZ and math.abs(savedZ) < 1e30, savedZ)
+end
+local invalidLogged = false
+for _, l in ipairs(R.logs) do if l:find('^save:invalid') then invalidLogged = true end end
+check('position invalide : alerte journalisée', invalidLogged)
+recS.z = 30.0
+
+-- Couche 2 : une vraie erreur SQL (version de déformation hors TINYINT) ne bloque pas le lot
+Store.putHeavy(recS.id, { props = '{}', deform = '5,7,3|1:0.1:0:0', dversion = 300 })
+for i = 1, 3 do
+    recC.x = recC.x + 1.0
+    Saver.markDirty(recS, Store.D.DEFORM)
+    Saver.markDirty(recC, Store.D.META)
+    local okF = Saver.flush()
+    local savedX = MySQL.single.await('SELECT x FROM persist_vehicles WHERE id = ?', { recC.id }).x
+    check('erreur SQL ' .. i .. ' : échec signalé', okF == false)
+    check('erreur SQL ' .. i .. ' : le voisin du lot est quand même sauvé', math.abs(savedX - recC.x) < 0.01, savedX)
+    check('erreur SQL ' .. i .. ' : le fautif reste à sauver', recS.dirty ~= 0)
 end
 check('3 échecs : record fautif mis de côté', recS.quarantinedUntil ~= nil and Saver.stats.quarantined >= 1)
 local alerted = false
@@ -285,7 +304,8 @@ check('3 échecs : alerte journalisée', alerted)
 recC.x = recC.x + 1.0
 Saver.markDirty(recC, Store.D.META)
 check('record mis de côté : ne bloque plus le flush', Saver.flush() == true and recS.dirty ~= 0)
-recS.z, recS.quarantinedUntil = 30.0, 0 -- valeur réparée, quarantaine expirée
+Store.getHeavy(recS.id).dversion = 1 -- valeur réparée, quarantaine expirée
+recS.quarantinedUntil = 0
 Saver.markDirty(recS, Store.D.META)
 check('record réparé : sauvé au flush suivant', Saver.flush() == true and recS.dirty == 0 and recS.saveFailures == nil)
 

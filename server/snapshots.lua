@@ -21,7 +21,7 @@ local F, D = Store.F, Store.D
 
 local Snapshots = {
     onSnapshot = nil, -- function(rec, entity, extra) : branchée par server/policies.lua
-    stats = { snapshots = 0, unchanged = 0, fastPath = 0 },
+    stats = { snapshots = 0, unchanged = 0, fastPath = 0, dropped = 0, maxWaitMs = 0 },
 }
 
 -------------------------------------------------------------------------------
@@ -172,6 +172,7 @@ end
 -- descendent ensemble, réponses avant un restart…) ne crée donc pas de pic.
 -------------------------------------------------------------------------------
 local queue, queuedByRec, head = {}, {}, 1
+local queuedBySrc = {}   -- src -> nombre de snapshots en file (équité entre joueurs)
 local MAX_QUEUE = 500
 local PASS_MS = 100      -- un passage toutes les 100 ms
 local FAST_PER_PASS = 3  -- snapshots inchangés traités par passage
@@ -192,6 +193,11 @@ function Snapshots.isQueued(rec)
 end
 
 --- Point d'entrée réseau (émetteur déjà validé). Renvoie true si le snapshot est accepté.
+local function countSrc(src, delta)
+    local n = (queuedBySrc[src] or 0) + delta
+    queuedBySrc[src] = n > 0 and n or nil
+end
+
 function Snapshots.submit(src, rec, entity, reason, payload)
     if type(payload.props) ~= 'table' then
         Security.strike(src, 'props-invalid', ('véhicule %s : props absentes'):format(rec.id))
@@ -199,15 +205,30 @@ function Snapshots.submit(src, rec, entity, reason, payload)
     end
     local item = queuedByRec[rec.id]
     if item then
+        if item.src ~= src then
+            countSrc(item.src, -1)
+            countSrc(src, 1)
+        end
         item.src, item.entity, item.payload, item.pre = src, entity, payload, nil
         if reasonPriority[reason] > reasonPriority[item.reason] then item.reason = reason end
         item.damaged = item.damaged or reason == 'damage'
         return true
     end
-    if Snapshots.queueSize() >= MAX_QUEUE then return false end
-    item = { src = src, rec = rec, entity = entity, reason = reason, payload = payload, damaged = reason == 'damage' }
+    if Snapshots.queueSize() >= MAX_QUEUE then
+        Snapshots.stats.dropped = Snapshots.stats.dropped + 1
+        return false
+    end
+    -- un même joueur ne peut pas occuper toute la file (débit partagé par tout le serveur)
+    -- (réponses aux demandes du serveur exemptées : leur nombre est borné par le serveur)
+    if reason ~= 'request' and (queuedBySrc[src] or 0) >= config.Save.maxQueuedPerPlayer then
+        Snapshots.stats.dropped = Snapshots.stats.dropped + 1
+        return false
+    end
+    item = { src = src, rec = rec, entity = entity, reason = reason, payload = payload,
+        damaged = reason == 'damage', t = GetGameTimer() }
     queuedByRec[rec.id] = item
     queue[#queue + 1] = item
+    countSrc(src, 1)
     return true
 end
 
@@ -215,10 +236,23 @@ local function popItem(item)
     queue[head] = nil
     head = head + 1
     if queuedByRec[item.rec.id] == item then queuedByRec[item.rec.id] = nil end
+    countSrc(item.src, -1)
+    local wait = GetGameTimer() - item.t
+    if wait > Snapshots.stats.maxWaitMs then Snapshots.stats.maxWaitMs = wait end
+end
+
+--- Attente du plus ancien snapshot en file (ms), 0 si vide.
+function Snapshots.oldestWaitMs()
+    local item = queue[head]
+    return item and (GetGameTimer() - item.t) or 0
 end
 
 local function processQueue()
-    fullTokens = math.min(fullTokens + config.Save.fullIngestPerSecond * PASS_MS / 1000, 1)
+    -- Débit nominal faible (pas de pic resmon) ; en cas d'arriéré, débit relevé pour que les
+    -- sauvegardes ne prennent pas de retard (au plus un snapshot modifié par passage).
+    local rate = Snapshots.queueSize() > config.Save.backlogThreshold
+        and config.Save.fullIngestBacklog or config.Save.fullIngestPerSecond
+    fullTokens = math.min(fullTokens + rate * PASS_MS / 1000, 1)
     local fast = 0
     while head <= #queue and (draining or fast < FAST_PER_PASS) do
         local item = queue[head]

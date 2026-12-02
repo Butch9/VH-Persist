@@ -10,6 +10,7 @@
       getStatesForPersisted()       -> { [vehicleId] = { state, citizenid } }
       setState(vehicleId, state, opts)  opts = { garage = string?, depotPrice = number? }
       plateExists(plate)            -> boolean
+      originOf(entity)              -> vehicleId|nil : id posé par le garage sur l'entité qu'il a créée
     state ∈ 'out' | 'garaged' | 'impounded' | 'unknown'
 ]]
 local config = require 'config.server'
@@ -84,6 +85,14 @@ function M.setState(vehicleId, state, opts)
         }) ~= nil
     end
     return MySQL.update.await(Q.setState, { value, vehicleId }) ~= nil
+end
+
+--- Preuve d'origine : qbx_garages crée le véhicule côté serveur et pose la statebag
+--- NON répliquée `vehicleid` (invisible pour les clients). Un clone créé par un client
+--- ne la porte pas. À VÉRIFIER si qbx_garages est mis à jour (server/spawn-vehicle.lua).
+function M.originOf(entity)
+    local id = Entity(entity).state.vehicleid
+    return math.tointeger(id)
 end
 
 function M.plateExists(plate)

@@ -205,15 +205,23 @@ function Spawner.adoptExisting()
     for i = 1, #vehicles do
         local entity = vehicles[i]
         local id = Entity(entity).state.persistentId
-        if id then
+        if id and Store.byEntity[entity] ~= id then -- déjà suivie : rien à faire
             local rec = Store.get(id)
-            if rec and not (rec.entity and DoesEntityExist(rec.entity)) then
+            local applied = Entity(entity).state['qbxp:ready'] == true
+            if rec and applied and not (rec.entity and DoesEntityExist(rec.entity)) then
                 Store.setLive(rec, entity)
                 rec.netId = NetworkGetNetworkIdFromEntity(entity)
                 Store.setState(rec, 'live')
                 rec.applied = true
                 Spawner.protect(entity)
+                -- gelée pendant l'application au précédent démarrage : dégelée sauf flag staff
+                FreezeEntityPosition(entity, U.hasFlag(rec.flags, Store.F.FROZEN))
                 adopted = adopted + 1
+            elseif rec and not applied then
+                -- props jamais appliquées (redémarrage pendant le spawn) : l'entité est « nue ».
+                -- Supprimée : le streamer la recrée proprement avec ses props.
+                DeleteEntity(entity)
+                purged = purged + 1
             elseif rec then
                 DeleteEntity(entity) -- doublon
                 purged = purged + 1
@@ -225,7 +233,7 @@ function Spawner.adoptExisting()
         end
     end
     if adopted > 0 or purged > 0 then
-        U.info('%d véhicule(s) ré-adopté(s), %d doublon(s) supprimé(s)', adopted, purged)
+        U.info('%d véhicule(s) ré-adopté(s), %d entité(s) supprimée(s) (doublon ou spawn interrompu)', adopted, purged)
     end
 end
 

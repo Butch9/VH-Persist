@@ -77,5 +77,8 @@
     "debug_off": "Overlay de debug désactivé.",
     "debug_hud": "chunk %s:%s · bucket %s · %s dans ce chunk~n~total %s · en jeu %s · file %s · à sauver %s",
     "profile_title": "Profiling",
-    "err_excluded_zone": "zone exclue (shell / intérieur)"
+    "err_excluded_zone": "zone exclue (shell / intérieur)",
+    "err_not_ready": "la persistance n'a pas fini de démarrer, réessayez dans un instant",
+    "err_unproven_origin": "origine du véhicule non prouvée (copie d'un véhicule persistant)",
+    "cmd_check_help": "Autodiagnostic de la persistance (cohérence des données en mémoire)"
 }

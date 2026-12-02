@@ -31,6 +31,9 @@ local config = require 'config.server'
 local U = require 'shared.utils'
 
 local Store = {
+    -- false jusqu'à la fin du démarrage (server/main.lua) : tous les points d'entrée
+    -- (events réseau, callbacks, exports, commandes) refusent le travail avant.
+    ready = false,
     records = {},     -- id -> rec
     count = 0,
     byPlate = {},     -- plate -> id

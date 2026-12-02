@@ -99,6 +99,13 @@ local server = {
         -- Snapshots MODIFIÉS traités par seconde côté serveur (les inchangés sont immédiats).
         -- Une rafale est lissée dans le temps au lieu de créer un pic.
         fullIngestPerSecond = 2,
+        -- Arriéré : au-delà de backlogThreshold snapshots en file, débit relevé à fullIngestBacklog/s
+        -- (évite que les sauvegardes prennent du retard quand beaucoup de joueurs sont actifs).
+        backlogThreshold = 40,
+        fullIngestBacklog = 6,
+        -- Snapshots en file max par joueur : un joueur (ou un client modifié) ne peut pas
+        -- occuper toute la file partagée. Au-delà, ses nouveaux snapshots sont refusés.
+        maxQueuedPerPlayer = 10,
     },
 
     ---------------------------------------------------------------------------
@@ -184,10 +191,14 @@ local server = {
         -- Les véhicules créés par des scripts (garages, concessions : type 7) restent suivis.
         -- Mettre {} pour tout suivre (comportement d'origine).
         ignorePopulationTypes = { 1, 2, 3, 4, 5 },
-        -- Véhicule créé par un CLIENT (executor) qui porte la plaque d'un véhicule persistant :
-        -- c'est un clone, il ne remplace jamais le vrai véhicule. 'delete' : supprimé + avertissement
-        -- de sécurité ; 'log' : seulement l'avertissement. (Les garages Qbox créent côté serveur.)
-        clientCopies = 'delete',
+        -- Copie NON persistée de la plaque d'un véhicule persistant EN JEU : jamais légitime
+        -- (qbx_garages refuse de sortir un véhicule déjà sur la map). Le véhicule persistant
+        -- n'est jamais remplacé. 'delete' : copie supprimée ; 'log' : seulement signalée.
+        duplicates = 'delete',
+        -- Copie d'un véhicule « en données » (ex. sortie de fourrière) : la persistance ne lui est
+        -- transférée que si le garage prouve l'avoir créée (statebag serveur `vehicleid` de
+        -- qbx_garages). false = toute copie créée par le serveur est acceptée (moins sûr).
+        requireGarageProof = true,
     },
 
     Cache = {
@@ -238,6 +249,7 @@ local server = {
         admin     = 'padmin',    -- panneau : véhicules du chunk, TP, suppression, fourrière, gel
         debug     = 'pdebug',    -- overlay : chunks + véhicules persistés et leur état
         profile   = 'pprofile',  -- statistiques de performance
+        check     = 'pcheck',    -- autodiagnostic : cohérence de l'état en mémoire
         loadtest  = 'ploadtest', -- /ploadtest <n> | /ploadtest clear
     },
 

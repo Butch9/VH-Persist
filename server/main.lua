@@ -147,6 +147,7 @@ local function safeBoot()
     Status.startedAt = os.time()
     if ok then
         Status.ready = true
+        Store.ready = true -- ouvre les points d'entrée (events, callbacks, exports, commandes)
         return
     end
     Status.error = tostring(err)
@@ -168,6 +169,7 @@ function Status.snapshot()
         quarantined = Saver.stats.quarantined,
         pendingDeletes = Saver.stats.deletesPending,
         snapshotQueue = Snapshots.queueSize(),
+        snapshotWaitMs = Snapshots.oldestWaitMs(),
     }
 end
 exports('GetStatus', Status.snapshot)
@@ -236,7 +238,11 @@ end)
 AddEventHandler('txAdmin:events:serverShuttingDown', function()
     U.info('arrêt du serveur : sauvegarde')
     captureServerState()
-    CreateThread(function() Saver.flush() end)
+    -- flush bloquant ; si un flush périodique est déjà en cours (ou en cas d'échec),
+    -- envoi immédiat de tout ce qui reste, y compris les écritures de ce flush en cours
+    CreateThread(function()
+        if not Saver.flush() then Saver.flushAsync() end
+    end)
 end)
 
 AddEventHandler('onResourceStop', function(name)

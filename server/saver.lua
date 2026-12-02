@@ -18,6 +18,9 @@ local Saver = {
     dirtySet = {},  -- id -> true
     dirtyCount = 0,
     pendingDeletes = {}, -- id -> true : suppressions SQL en échec, rejouées au flush suivant
+    -- id -> bits retirés du record par un flush en cours mais pas encore confirmés en base.
+    -- Un arrêt (ou une erreur) pendant le flush ne les perd pas : flushAsync / restoreInflight.
+    inflight = {},
     stopping = false,    -- arrêt de la ressource : plus aucun accès base bloquant
     stats = { flushes = 0, lastFlushMs = 0, lastFlushRecords = 0, lastFlushQueries = 0, failures = 0,
         quarantined = 0, deletesPending = 0 },
@@ -100,12 +103,14 @@ local function retryDeletes()
 end
 
 local function onRecordSaved(rec)
+    Saver.inflight[rec.id] = nil
     if rec.saveFailures then
         rec.saveFailures, rec.quarantinedUntil = nil, nil
     end
 end
 
 local function onRecordFailed(rec, bits)
+    Saver.inflight[rec.id] = nil
     Saver.markDirty(rec, bits)
     rec.saveFailures = (rec.saveFailures or 0) + 1
     if rec.saveFailures >= QUARANTINE_AFTER and not rec.quarantinedUntil then
@@ -114,6 +119,22 @@ local function onRecordFailed(rec, bits)
         Bridge.logs.log(0, 'save:failed', ('véhicule %s (%s) : %d échecs d\'écriture, mis de côté %d min'):format(
             rec.id, tostring(rec.plate), rec.saveFailures, QUARANTINE_MS // 60000))
     end
+end
+
+--- Remet « sales » les bits d'un flush interrompu (erreur Lua) : rien n'est perdu.
+local function restoreInflight()
+    for id, bits in pairs(Saver.inflight) do
+        local rec = Store.records[id]
+        if rec then Saver.markDirty(rec, bits) end
+    end
+    Saver.inflight = {}
+end
+
+-- Défense en profondeur : une position non finie ou hors plage ferait échouer la requête
+-- (et, avant l'isolation des lots, tout le lot). Normalement impossible (Store.setPosition).
+local function metaValid(rec)
+    local z = U.finite(rec.z)
+    return U.finite(rec.x) and U.finite(rec.y) and U.finite(rec.h) and z and z >= U.MIN_Z and z <= U.MAX_Z
 end
 
 --- Écrit immédiatement un record (ForceSave). Bloquant.
@@ -162,7 +183,17 @@ local function collectBatches(slices)
                 rec.dirty = 0
                 -- re-marqué pendant qu'on cédait la main : retiré du nouveau set (traité ici)
                 clearDirtyEntry(id)
-                current[#current + 1] = { rec, bits }
+                if bits & D.META ~= 0 and not metaValid(rec) then
+                    bits = bits & ~D.META -- props / déformation restent sauvegardées
+                    if not rec.invalidMetaLogged then
+                        rec.invalidMetaLogged = true
+                        Bridge.logs.log(0, 'save:invalid', ('véhicule %s : position invalide, métadonnées non écrites'):format(id))
+                    end
+                end
+                if bits ~= 0 then
+                    Saver.inflight[id] = (Saver.inflight[id] or 0) | bits
+                    current[#current + 1] = { rec, bits }
+                end
             end
         end
     end
@@ -201,7 +232,9 @@ local function doFlush(slices)
             local failedHere = 0
             for j = 1, #items do
                 local rec, bits = items[j][1], items[j][2]
-                if not rec.removed then
+                if rec.removed then
+                    Saver.inflight[rec.id] = nil
+                else
                     local one = {}
                     Saver.buildQueries(rec, bits, one)
                     if DB.transaction(one) then
@@ -236,6 +269,7 @@ function Saver.flush(slices)
     local ok, res = pcall(doFlush, slices)
     flushing = false
     if not ok then
+        restoreInflight()
         U.warn('flush : %s', tostring(res))
         return false
     end
@@ -246,6 +280,12 @@ end
 --- Chaque record part dans sa propre transaction : un record fautif ne fait pas perdre les autres.
 function Saver.flushAsync()
     local sent = 0
+    -- bits d'un flush périodique en cours (il mourra avec la ressource) + tout record sale
+    -- qui ne serait pas dans le set : rien n'est oublié
+    restoreInflight()
+    for _, rec in pairs(Store.records) do
+        if rec.dirty ~= 0 and not rec.removed then Saver.markDirty(rec, 0) end
+    end
     local deletes = deleteQueries()
     if #deletes > 0 then
         DB.transactionAsync(deletes)
@@ -261,6 +301,7 @@ function Saver.flushAsync()
                 DB.transactionAsync(one)
                 sent = sent + 1
             end
+            Saver.inflight[items[j][1].id] = nil -- envoyé (résultat non attendu)
         end
     end
     return sent

@@ -110,13 +110,15 @@ local function evaluate(rec, entity, extra)
     SetTimeout(cfg.delay * 1000, function()
         rec.policyPending = nil
         if rec.removed then return end
-        if rec.entity and DoesEntityExist(rec.entity) then
-            if destroyed then
-                if not serverSaysDestroyed(rec.entity) then return end -- réparé entre-temps
-            else
-                Snapshots.requestSnapshot(rec) -- état d'immersion à jour
-                if rec.removed or not reportedSubmerged(rec) or not serverSaysInWater(rec.entity) then return end
-            end
+        -- Revérification obligatoire sur l'entité en jeu : si elle a disparu entre-temps
+        -- (despawn, suppression), rien n'est appliqué. L'état sera réévalué au prochain snapshot.
+        local current = rec.entity
+        if not current or not DoesEntityExist(current) then return end
+        if destroyed then
+            if not serverSaysDestroyed(current) then return end -- réparé entre-temps
+        else
+            Snapshots.requestSnapshot(rec) -- état d'immersion à jour
+            if rec.removed or rec.entity ~= current or not reportedSubmerged(rec) or not serverSaysInWater(current) then return end
         end
         Policies.apply(rec, action, reason)
     end)

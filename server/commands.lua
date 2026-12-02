@@ -20,9 +20,10 @@ lib.addCommand(config.Commands.persist, {
     help = L('cmd_persist_help'),
     restricted = config.Permissions.group,
 }, function(source)
+    if not Store.ready then return notify(source, L('err_not_ready'), 'error') end
     local veh = currentVehicle(source)
     if not veh then return notify(source, L('not_in_vehicle'), 'error') end
-    local ok, res = Persist.register(veh, { src = source })
+    local ok, res = Persist.register(veh, { src = source, trusted = true })
     if ok then
         notify(source, L('persist_ok', res), 'success')
         Bridge.logs.log(source, 'staff:persist', ('véhicule %s rendu persistant'):format(res))
@@ -35,6 +36,7 @@ lib.addCommand(config.Commands.unpersist, {
     help = L('cmd_unpersist_help'),
     restricted = config.Permissions.group,
 }, function(source)
+    if not Store.ready then return notify(source, L('err_not_ready'), 'error') end
     local veh = currentVehicle(source)
     if not veh then return notify(source, L('not_in_vehicle'), 'error') end
     local rec = Store.getByEntity(veh)

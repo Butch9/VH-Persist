@@ -11,6 +11,8 @@ local Snapshots = require 'server.snapshots'
 local Spawner = require 'server.spawner'
 local Persist = require 'server.persist'
 local Exclusions = require 'server.exclusions'
+local Store = require 'server.store'
+local AntiDupe = require 'server.antidupe'
 
 -------------------------------------------------------------------------------
 -- Acquittement d'application des props
@@ -18,6 +20,7 @@ local Exclusions = require 'server.exclusions'
 -------------------------------------------------------------------------------
 RegisterNetEvent('qbx_persistence:server:applied', function(netId, token, correction)
     local src = source
+    if not Store.ready then return end
     if not Security.allow(src, 'applied') then return end
     local entity, rec = Security.resolve(netId)
     if not rec or rec.spawnState ~= 'applying' then return end
@@ -41,6 +44,7 @@ local validReasons = { exit = true, engine = true, damage = true, request = true
 
 RegisterNetEvent('qbx_persistence:server:snapshot', function(netId, reason, payload, reqId)
     local src = source
+    if not Store.ready then return end
     -- Réponse à une demande du serveur : bornée par le serveur lui-même (une demande en
     -- attente, pour CE véhicule). Tout le reste passe par le rate limit, y compris les
     -- envois mal formés (sinon ils pourraient inonder les logs).
@@ -80,6 +84,7 @@ local negativeCache = {} -- plaque -> horodatage d'expiration
 
 RegisterNetEvent('qbx_persistence:server:candidate', function(netId)
     local src = source
+    if not Store.ready then return end
     if not config.Save.autoPersistOwned or not Bridge.garage.enabled then return end
     if not Security.allow(src, 'candidate') then return end
     local entity, rec = Security.resolve(netId)
@@ -90,6 +95,9 @@ RegisterNetEvent('qbx_persistence:server:candidate', function(netId)
     local allowed = Security.canReport(src, entity)
     if not allowed then return end
     if Exclusions.checkEntity(entity) then return end -- shell / intérieur : géré par un autre script
+
+    -- Trafic PNJ volé : jamais un véhicule de garage, aucune requête SQL
+    if AntiDupe.isAmbient(entity) then return end
 
     local plate = U.normalizePlate(GetVehicleNumberPlateText(entity))
     if not plate or plate == '' then return end

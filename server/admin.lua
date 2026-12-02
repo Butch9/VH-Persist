@@ -33,6 +33,7 @@ local function staffCallback(name, fn)
     lib.callback.register(name, function(src, ...)
         -- débit limité AVANT tout le reste : un non-staff ne peut pas inonder les logs
         if not Security.allow(src, 'admin') then return false end
+        if not Store.ready then return false end
         if not isStaff(src) then
             Security.strike(src, 'admin-denied', name)
             return false
@@ -205,7 +206,7 @@ staffCallback('qbx_persistence:server:admin:spawn', function(src, opts)
     local id
     if opts.persistent then
         local flags = (opts.frozen and F.FROZEN or 0) | (opts.invincible and F.INVINCIBLE or 0)
-        local ok, res = Persist.register(entity, { owned = false, flags = flags, src = src })
+        local ok, res = Persist.register(entity, { owned = false, flags = flags, src = src, trusted = true })
         if not ok then
             DeleteEntity(entity)
             return false, res
@@ -307,17 +308,38 @@ function Admin.profile()
             st.lastTickMs, st.maxTickMs, st.evaluated, st.ticks),
         ('streamer (moyenne par tick): joueurs %.3f ms | spawn %.3f ms | véhicules en jeu %.3f ms | anti-dupe %.3f ms | véhicules en mouvement %d'):format(
             st.phase.players / ticks, st.phase.eval / ticks, st.phase.live / ticks, st.phase.sweep / ticks, count(Store.hot)),
-        ('snapshots: %d reçus | %d sans changement | %d par le chemin rapide | %d en file'):format(
-            sn.snapshots, sn.unchanged, sn.fastPath, Snapshots.queueSize()),
+        ('snapshots: %d reçus | %d sans changement | %d par le chemin rapide | %d en file (plus ancien %d ms, pire %d ms) | %d refusés (file pleine)'):format(
+            sn.snapshots, sn.unchanged, sn.fastPath, Snapshots.queueSize(), Snapshots.oldestWaitMs(), sn.maxWaitMs, sn.dropped),
         ('sauvegarde: sales %d | dernier flush %.1f ms (%d véhicules, %d requêtes) | flushs %d | échecs %d'):format(
             Saver.dirtyCount, sv.lastFlushMs, sv.lastFlushRecords, sv.lastFlushQueries, sv.flushes, sv.failures),
         ('cache LRU: %d/%d | hits %d | misses %d'):format(hs.size, config.Cache.heavyMax, hs.hits, hs.misses),
         ('spawner: %d spawnés | %d échecs | %d despawns'):format(sp.spawned, sp.failed, sp.despawned),
-        ('anti-doublon: %d véhicules PNJ ignorés, %d clone(s) de plaque bloqué(s)'):format(AntiDupe.stats.ambientIgnored, AntiDupe.stats.clones),
+        ('anti-doublon: %d véhicules PNJ ignorés, %d copie(s) de plaque traitée(s)'):format(AntiDupe.stats.ambientIgnored, AntiDupe.stats.copies),
         ('sécurité: %d rate-limit | %d rejets | %d alertes | politiques appliquées %d'):format(
             sc.rateLimited, sc.rejected, sc.alerts, Policies.stats.applied),
     }
 end
+
+-------------------------------------------------------------------------------
+-- /pcheck : autodiagnostic (invariants en mémoire), export SelfCheck()
+-------------------------------------------------------------------------------
+local Diagnostics = require 'server.diagnostics'
+
+lib.addCommand(config.Commands.check, { help = L('cmd_check_help'), restricted = config.Permissions.group }, function(source)
+    local problems, total = Diagnostics.run(20)
+    local lines = { total == 0 and 'autodiagnostic : aucune anomalie'
+        or ('autodiagnostic : %d anomalie(s)'):format(total) }
+    for i = 1, #problems do lines[#lines + 1] = '  - ' .. problems[i] end
+    for i = 1, #lines do print('^5[qbx_persistence]^7 ' .. lines[i]) end
+    if total > 0 then Bridge.logs.log(source, 'diagnostic', ('%d anomalie(s) : %s'):format(total, problems[1])) end
+    if source ~= 0 then TriggerClientEvent('qbx_persistence:client:profile', source, lines) end
+end)
+
+--- SelfCheck() -> ok, total, { anomalies (20 max) }
+exports('SelfCheck', function()
+    local problems, total = Diagnostics.run(20)
+    return total == 0, total, problems
+end)
 
 lib.addCommand(config.Commands.profile, { help = L('cmd_profile_help'), restricted = config.Permissions.group }, function(source)
     local lines = Admin.profile()

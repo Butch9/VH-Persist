@@ -60,6 +60,10 @@ print(f'{len(s_reg)} events serveur, {len(c_reg)} events client, {len(s_cb)} cal
 sys.exit(0 if ok else 1)
 PY
 
+echo "== contrôles statiques (config lue, gardes réseau, motifs interdits)"
+lua5.4 tools/static_check.lua | tail -2 || fail=1
+lua5.4 tools/static_check.lua >/dev/null 2>&1 || { lua5.4 tools/static_check.lua; fail=1; }
+
 echo "== tests unitaires"
 lua5.4 tools/test_pure.lua || fail=1
 echo "== simulation serveur"

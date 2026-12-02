@@ -129,14 +129,14 @@ end
 
 --- Correction de position envoyée par le client qui a appliqué les props (véhicule
 --- recalé sur le sol). Acceptée seulement si : nombres finis, à moins de 50 m de la
---- position connue, altitude plausible et proche. Renvoie { x, y, z, h } ou nil.
+--- position connue, altitude plausible et à moins de 50 m de la connue. Renvoie { x, y, z, h } ou nil.
 --- (Une valeur NaN / inf / énorme ferait échouer la sauvegarde de tout un lot.)
 function Security.validCorrection(c, rec)
     if type(c) ~= 'table' then return nil end
     local x, y, z, h = U.finite(c.x), U.finite(c.y), U.finite(c.z), U.finite(c.h)
     if not (x and y and z and h) then return nil end
     if U.dist2(x, y, rec.x, rec.y) > 50.0 * 50.0 then return nil end
-    if z < U.MIN_Z or z > U.MAX_Z or math.abs(z - rec.z) > 100.0 then return nil end
+    if z < U.MIN_Z or z > U.MAX_Z or math.abs(z - rec.z) > 50.0 then return nil end
     return { x = x, y = y, z = z, h = h % 360.0 }
 end
 

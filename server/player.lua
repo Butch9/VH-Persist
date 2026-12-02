@@ -50,7 +50,7 @@ function Player.listFor(citizenid)
 end
 
 lib.callback.register('qbx_persistence:server:getMyVehicles', function(src)
-    if not Security.allow(src, 'player') then return false end
+    if not Security.allow(src, 'player') or not Store.ready then return false end
     return Player.listFor(Bridge.framework.getCitizenId(src))
 end)
 
@@ -74,10 +74,12 @@ exports('SetPersistent', function(vehicle, enabled, opts)
             if opts.frozen then flags = flags | F.FROZEN end
             if opts.invincible then flags = flags | F.INVINCIBLE end
         end
-        local ok, res = Persist.register(vehicle, { flags = flags })
+        -- export serveur : appelant de confiance (peut remplacer une persistance seulement « en données »)
+        local ok, res = Persist.register(vehicle, { flags = flags, trusted = true })
         if ok then Bridge.logs.log(0, 'export:persist', ('véhicule %s rendu persistant par %s'):format(res, invoker)) end
         return ok, res
     end
+    if not Store.ready then return false, 'not_ready' end
     local rec = vehicle and Store.getByEntity(vehicle)
     if not rec then return false, 'not_persistent' end
     local id = rec.id
@@ -93,6 +95,7 @@ end)
 
 --- ForceSave(persistentId) -> bool. Bloquant : snapshot du propriétaire si en jeu, puis écriture immédiate.
 exports('ForceSave', function(id)
+    if not Store.ready then return false end
     local rec = Store.get(id)
     if not rec then return false end
     if rec.entity and rec.spawnState == 'live' then Snapshots.captureLive(rec, true) end

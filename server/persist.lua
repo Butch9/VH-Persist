@@ -35,18 +35,23 @@ local function doRegister(entity, plate, opts)
     -- Conflits : même plaque ou même véhicule joueur déjà persistant
     local other = Store.getByPlate(plate) or (owned and Store.getByVehicleId(owned.vehicleId))
     if other then
-        if other.entity and DoesEntityExist(other.entity) and other.entity ~= entity then
-            -- Une copie créée par un client (clone de plaque) ne remplace JAMAIS l'entité en jeu
-            if not opts.preferNew or Security.createdByClient(entity) then return false, 'plate_conflict' end
-            -- Doublon en jeu (ex. sortie du garage pendant que la copie persistée existait) :
-            -- la nouvelle entité, utilisée par le joueur, gagne ; l'ancienne copie est supprimée.
-            Bridge.logs.log(opts.src, 'anti-dupe', ('doublon de %s : ancienne entité du véhicule %s supprimée'):format(plate, other.id))
-            Persist.unregister(other.id, 'duplicate', { deleteEntity = true })
-            other = nil
+        -- Une copie doit au moins être du même modèle (véhicule staff compris)
+        if other.hash ~= hash then
+            Bridge.logs.log(opts.src, 'incoherence', ('plaque %s : copie d\'un autre modèle que le véhicule %s : refusé'):format(plate, other.id))
+            return false, 'model_mismatch'
         end
-    end
-    if other then
-        -- L'autre n'existe qu'en données : l'entité vivante gagne (ex. sortie du garage entre-temps)
+        -- Un véhicule persistant EN JEU n'est jamais remplacé : qbx_garages refuse de sortir
+        -- un véhicule dont la plaque est déjà sur la map, une seconde entité est donc un clone.
+        if other.entity and DoesEntityExist(other.entity) and other.entity ~= entity then
+            return false, 'plate_conflict'
+        end
+        -- L'autre n'existe qu'en données (ex. sortie de fourrière entre-temps) : la nouvelle entité
+        -- ne le remplace que si son origine est prouvée (ou si l'appelant est de confiance : staff, export).
+        local proven, why = Persist.provenOrigin(entity, other, opts)
+        if not proven then
+            Bridge.logs.log(opts.src, 'anti-dupe', ('plaque %s : copie non prouvée du véhicule %s (%s) : refusé'):format(plate, other.id, why))
+            return false, 'unproven_origin'
+        end
         Bridge.logs.log(opts.src, 'supersede', ('véhicule %s (%s) remplacé par une nouvelle entité'):format(other.id, other.plate))
         Persist.unregister(other.id, 'superseded')
     end
@@ -105,13 +110,27 @@ local function doRegister(entity, plate, opts)
     return true, id
 end
 
+--- L'entité peut-elle remplacer la persistance « en données » `rec` (même plaque) ?
+--- Renvoie true, ou false + raison. Jamais une entité créée par un client ; pour un
+--- véhicule joueur, l'adaptateur garage doit confirmer l'avoir créée (statebag serveur).
+function Persist.provenOrigin(entity, rec, opts)
+    if Security.createdByClient(entity) then return false, 'créée par un client' end
+    if opts and opts.trusted then return true end
+    if not rec.vehicleId then return false, 'véhicule staff' end
+    if not config.AntiDupe.requireGarageProof then return true end
+    local origin = Bridge.garage.originOf(entity)
+    if origin == rec.vehicleId then return true end
+    return false, origin and 'autre véhicule du garage' or 'non créée par le garage'
+end
+
 --- Rend persistant une entité véhicule existante.
 --- opts = { owned = table|false|nil, flags = int?, src = int? (pour les logs),
----         preferNew = bool (en cas de doublon en jeu, garder cette entité et supprimer l'ancienne,
----                     sauf si elle a été créée par un client : clone refusé) }
+---         trusted = bool (staff / export : peut remplacer une persistance « en données »
+---                   sans preuve d'origine ; jamais un véhicule en jeu ni une entité client) }
 --- Renvoie ok, idOrError
 function Persist.register(entity, opts)
     opts = opts or {}
+    if not Store.ready then return false, 'not_ready' end
     if not entity or entity == 0 or not DoesEntityExist(entity) or GetEntityType(entity) ~= 2 then
         return false, 'invalid_entity'
     end

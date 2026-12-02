@@ -82,6 +82,7 @@ lib.addCommand(config.Commands.loadtest, {
     params = { { name = 'arg', type = 'string', help = L('cmd_loadtest_arg') } },
     restricted = config.Permissions.group,
 }, function(source, args)
+    if not Store.ready then return notify(source, L('err_not_ready'), 'error') end
     if args.arg == 'clear' then return clear(source) end
     local n = math.tointeger(tonumber(args.arg))
     if source == 0 or not n or n < 1 or n > config.LoadTest.max then

@@ -8,7 +8,7 @@ local config = require 'config.shared'
 
 local resource = GetCurrentResourceName()
 
-local function load(lang)
+local function loadLang(lang)
     local raw = LoadResourceFile(resource, ('locales/%s.json'):format(lang))
     if not raw then return nil end
     local ok, data = pcall(json.decode, raw)
@@ -18,8 +18,8 @@ end
 local lang = config.Locale
 if lang == 'auto' then lang = GetConvar('ox:locale', 'fr') end
 
-local strings = load(lang) or {}
-local fallback = (lang ~= 'en' and load('en')) or {}
+local strings = loadLang(lang) or {}
+local fallback = (lang ~= 'en' and loadLang('en')) or {}
 
 --- Traduit une clé ; les arguments supplémentaires sont passés à string.format.
 local function L(key, ...)

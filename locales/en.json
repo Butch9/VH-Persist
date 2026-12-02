@@ -77,5 +77,8 @@
     "debug_off": "Debug overlay disabled.",
     "debug_hud": "chunk %s:%s · bucket %s · %s in this chunk~n~total %s · live %s · queue %s · to save %s",
     "profile_title": "Profiling",
-    "err_excluded_zone": "excluded area (shell / interior)"
+    "err_excluded_zone": "excluded area (shell / interior)",
+    "err_not_ready": "persistence is still starting, try again in a moment",
+    "err_unproven_origin": "vehicle origin not proven (copy of a persistent vehicle)",
+    "cmd_check_help": "Persistence self-check (in-memory consistency)"
 }

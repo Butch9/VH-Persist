@@ -9,5 +9,6 @@ function M.getState() return nil end
 function M.getStatesForPersisted() return {} end
 function M.setState() return false end
 function M.plateExists() return false end
+function M.originOf() return nil end
 
 return M
