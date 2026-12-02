@@ -1,17 +1,21 @@
 # Serveur FiveM de test — mise en place
 
-Objectif : un serveur Qbox privé où
-- Claude a un accès complet (installation, déploiement de `qbx_persistence`, lecture des logs, corrections) ;
-- tes collaborateurs se connectent en jeu pour dérouler `TESTS.md` ;
+Objectif : un serveur Qbox privé, **polyvalent**, pour tester n'importe quel script avant la production :
+- Claude a un accès complet (installation, déploiement des scripts, lecture des logs, corrections) ;
+- tes collaborateurs se connectent en jeu pour tester ;
+- on peut repartir d'un état propre à tout moment (base de référence restaurable) ;
 - rien n'est partagé avec le serveur de production (base, clé, comptes).
+
+`qbx_persistence` n'est qu'un des scripts qui y seront testés.
 
 ## Vue d'ensemble
 
 ```
 Téléphone (toi) ──► app Claude ──► session Claude ──(Remote Control)──► VPS Linux
                                                                           ├─ claude remote-control (dans tmux)
-                                                                          ├─ FXServer + txAdmin (Qbox)
-                                                                          └─ MariaDB (base de test)
+                                                                          ├─ FXServer + txAdmin (Qbox de base)
+                                                                          ├─ resources/[test]/<script> (un dossier par script testé)
+                                                                          └─ MariaDB (base de test + sauvegarde de référence)
 Collaborateurs ──► FiveM (jeu) ──► VPS:30120      txAdmin (web) ──► VPS:40120
 ```
 
@@ -26,8 +30,8 @@ aucun port supplémentaire à ouvrir pour Claude.
 | Besoin | Recommandé |
 |---|---|
 | Système | Ubuntu 24.04 LTS ou Debian 12 (64 bits) |
-| Processeur / mémoire | 4 vCPU, 8 Go de RAM (Qbox + quelques joueurs de test) |
-| Disque | 80 Go SSD/NVMe |
+| Processeur / mémoire | 4 vCPU, 8 Go de RAM (Qbox + plusieurs scripts + une dizaine de testeurs) ; 6–8 vCPU / 16 Go pour des tests de charge |
+| Disque | 80 Go SSD/NVMe minimum (scripts, cartes/MLO, sauvegardes) |
 | Réseau | IPv4 publique, pas de filtrage des ports UDP |
 | Région | proche de toi et de tes testeurs (ex. Europe de l'Ouest) |
 
@@ -80,12 +84,32 @@ Garde-la de côté : elle sera saisie dans txAdmin, jamais dans le dépôt ni da
 4. **Qbox** : tu ouvres `http://IP:40120` sur ton téléphone, tu saisis le code PIN que je te donne,
    tu crées ton compte admin txAdmin et tu choisis la recette **Qbox** ; tu colles la clé Cfx.re dans
    txAdmin (pas dans la conversation). Je fournis les identifiants de la base.
-5. **qbx_persistence** : clone du dépôt dans `resources/[qbx]/qbx_persistence`, ajout au `server.cfg`
-   avec les prérequis du README (`add_ace resource.ox_lib command.add_ace allow`,
-   `setr qbx:enableVehiclePersistence false`, `Debug = true` pour les tests), démarrage, vérification
-   `GetStatus().ready`, `/pcheck`, logs sans erreur.
-6. **Outils de test** : script de mise à jour (`git pull` + `restart qbx_persistence`), rotation des logs,
-   sauvegarde quotidienne de la base de test.
+5. **Base de référence** : une fois Qbox installé et fonctionnel, sauvegarde complète de la base
+   (`reference.sql`) : on la restaure pour repartir d'un état propre entre deux campagnes de tests.
+6. **Outils du serveur** (dans `~/serveur/outils/`, utilisables par moi et par toi en SSH) :
+   | Commande | Effet |
+   |---|---|
+   | `deployer <dépôt git> [branche]` | clone ou met à jour un script dans `resources/[test]/`, l'ajoute à `test.cfg`, le (re)démarre |
+   | `retirer <script>` | l'arrête et le retire de `test.cfg` (le dossier est conservé) |
+   | `base-reference` / `restaurer-reference` | sauvegarder / restaurer la base de référence |
+   | `logs [script]` | dernières lignes de la console serveur, filtrées par ressource |
+   | `etat` | ressources démarrées, joueurs connectés, mémoire / CPU du serveur |
+7. **Accès aux dépôts privés** : connexion GitHub sur le VPS (code à valider sur ton téléphone),
+   en lecture seule, pour que `deployer` puisse cloner tes scripts.
+
+## Organisation des scripts testés
+
+- **Qbox de base** (recette txAdmin) : jamais modifié ; c'est la référence commune.
+- **Scripts testés** : chacun dans `resources/[test]/<nom>`, venant de son dépôt git (une branche par
+  essai si besoin). La liste des scripts actifs est dans `test.cfg` (inclus par `server.cfg`) :
+  activer / désactiver un script = une ligne.
+- **Un script à la fois** de préférence, ou seulement les scripts qui doivent interagir (ex. un garage
+  et un script de persistance), pour savoir à qui attribuer un bug ou un coût resmon.
+- **Prérequis propres à un script** (ACE, convars, tables SQL) : ajoutés dans `test.cfg` avec un
+  commentaire au nom du script, retirés avec lui.
+- **Configuration du serveur versionnée** : `server.cfg`, `test.cfg` et `outils/` dans un petit dépôt
+  privé dédié (ex. `serveur-test`), pour retrouver l'historique des changements. Jamais de secret
+  dedans (clé Cfx.re, mots de passe : uniquement sur le VPS).
 
 ## Étape 5 — Accès des collaborateurs
 
@@ -100,13 +124,18 @@ Garde-la de côté : elle sera saisie dans txAdmin, jamais dans le dépôt ni da
 Les collaborateurs n'ont **pas** accès au VPS ni à Claude : seulement au jeu et (s'ils en ont besoin)
 au panneau txAdmin.
 
-## Étape 6 — Campagne de tests
+## Étape 6 — Déroulé d'une campagne de test (pour n'importe quel script)
 
-1. Dérouler `TESTS.md` dans l'ordre (sections numérotées puis A, B, C), à plusieurs pour les tests
-   multi-joueurs (anti-doublon, propriétaire réseau, charge).
-2. Pour chaque point `À VÉRIFIER` du README : je te dis quoi faire en jeu, je lis le résultat côté
-   serveur, je corrige si besoin, je pousse, je redéploie sur le serveur de test.
-3. Mesure resmon réelle (TESTS.md C.4) reportée dans `docs/RESMON.md`.
+1. Tu me dis quel script (dépôt, branche) et ce qu'il faut vérifier.
+2. Je restaure la base de référence si besoin, je déploie le script, je vérifie qu'il démarre sans
+   erreur et je relève son coût au repos.
+3. Je prépare la liste des tests (celle du dépôt s'il en a une, sinon je l'écris) ; tes collaborateurs
+   la déroulent en jeu, à plusieurs pour ce qui est multijoueur.
+4. Je lis les logs serveur, je corrige dans le dépôt du script, je redéploie ; on reteste.
+5. Fin de campagne : bilan (bugs, resmon, points restants), script retiré ou gardé pour la suite.
+
+Exemple : pour `qbx_persistence`, la liste est `TESTS.md` (sections numérotées puis A, B, C) et les
+points `À VÉRIFIER` de son README ; la mesure resmon réelle va dans son `docs/RESMON.md`.
 
 ## Coûts et entretien
 - VPS : environ 10 à 25 € par mois selon l'hébergeur.
