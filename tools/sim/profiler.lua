@@ -12,6 +12,12 @@
     - poids : certains appels valent plusieurs natifs (lib.setVehicleProperties
       ≈ 100 natifs, événements réseau = sérialisation, json ∝ taille…)
 
+    Comptage d'instructions (COUNT_INSTR=1) : instructions Lua exécutées par image
+    (crochet de comptage). Le temps réel d'une machine partagée a des pointes aléatoires
+    sans rapport avec le script ; tools/resmon_sim.lua combine ce comptage (répartition
+    déterministe dans le temps) avec le meilleur temps total de plusieurs exécutions
+    sans crochet (niveau). Voir docs/RESMON.md, « Méthode ».
+
     Ce n'est PAS le resmon de FiveM : c'est une estimation reproductible pour
     comparer des versions et vérifier des budgets. La machine de test (Xeon
     2,1 GHz) est plus lente qu'un PC de jeu ou un serveur dédié récent : les
@@ -32,6 +38,10 @@ local P = {
     natives = 0,     -- poids de natifs dans l'image courante
     frames = {},     -- coûts (ms) image par image
     nativeTotal = 0,
+    instr = 0,       -- instructions Lua comptées (crochet), cumul
+    stubInstr = 0,   -- instructions exécutées dans les stubs (exclues)
+    instrStep = 25,  -- granularité du crochet de comptage
+    countInstr = os.getenv('COUNT_INSTR') == '1',
 }
 
 local clock = os.clock
@@ -61,6 +71,7 @@ local function wrap(name, fn, weight)
         if not P.inThread or depth > 0 then return fn(...) end
         -- tout le temps passé ici (stub + comptabilité de l'enrobage) est exclu de la
         -- mesure ; seul le coût modélisé du natif (poids × NATIVE_US) est ajouté
+        local i0 = P.instr
         local t0 = clock()
         local m0 = collectgarbage('count')
         depth = depth + 1
@@ -69,6 +80,7 @@ local function wrap(name, fn, weight)
         if not res[1] then
             P.stubKb = P.stubKb + (collectgarbage('count') - m0)
             P.stub = P.stub + (clock() - t0)
+            P.stubInstr = P.stubInstr + (P.instr - i0)
             error(res[2], 0)
         end
         table.remove(res, 1)
@@ -79,6 +91,7 @@ local function wrap(name, fn, weight)
         P.calls = P.calls + 1
         P.stubKb = P.stubKb + (collectgarbage('count') - m0)
         P.stub = P.stub + (clock() - t0)
+        P.stubInstr = P.stubInstr + (P.instr - i0) -- stub + enrobage : jamais comptés au script
         return table.unpack(res, 1, res.n)
     end
 end
@@ -157,6 +170,8 @@ function P.install(R)
         P.stub, P.calls, P.natives = 0, 0, 0
     end
 
+    local function countHook() P.instr = P.instr + P.instrStep end
+
     -- Le ramasse-miettes automatique est arrêté : il tourne entre les images (hors mesure),
     -- et le coût du GC est modélisé à partir des octets alloués par le script lui-même.
     collectgarbage('collect')
@@ -170,6 +185,7 @@ function P.install(R)
         while R.now < target do
             P.stub, P.natives, P.calls, P.stubKb = 0, 0, 0, 0
             local lua, kb = 0, 0
+            local instrFrame0, stubInstr0 = P.instr, P.stubInstr
             local i = 1
             while i <= #R.threads do
                 local t = R.threads[i]
@@ -184,8 +200,10 @@ function P.install(R)
                             end
                         end, '', 200)
                     end
+                    if P.countInstr and not P.hotspots then debug.sethook(t.co, countHook, '', P.instrStep) end
                     local t0 = clock()
                     local m0 = collectgarbage('count')
+                    t.instr0 = P.instr
                     local stub0, nat0, calls0 = P.stub, P.natives, P.calls
                     local ok, res = coroutine.resume(t.co)
                     local dt = clock() - t0
@@ -199,6 +217,9 @@ function P.install(R)
                         if not e then e = { max = 0, total = 0, n = 0 } P.peaks[o] = e end
                         e.n, e.total = e.n + 1, e.total + cost
                         if cost > e.max then e.max = cost end
+                        local di = P.instr - (t.instr0 or P.instr)
+                        e.itotal = (e.itotal or 0) + di
+                        if di > (e.imax or 0) then e.imax = di end
                     end
                     P.inThread = false
                     if not ok then error('thread : ' .. tostring(res) .. '\n' .. debug.traceback(t.co)) end
@@ -213,11 +234,15 @@ function P.install(R)
                 end
             end
             local ownKb = math.max(0, kb - P.stubKb)
-            local cost = math.max(0, lua - P.stub - P.calls * P.residualUs / 1e6) * 1000
-                + P.natives * P.nativeUs / 1000
-                + ownKb * 1024 * P.gcNsPerByte / 1e6
+            local ownInstr = math.max(0, (P.instr - instrFrame0) - (P.stubInstr - stubInstr0))
+            local luaMs = math.max(0, lua - P.stub - P.calls * P.residualUs / 1e6) * 1000
+            local otherMs = P.natives * P.nativeUs / 1000 + ownKb * 1024 * P.gcNsPerByte / 1e6
+            local cost = luaMs + otherMs
             if P.recording then
                 P.frames[#P.frames + 1] = cost
+                P.fInstr[#P.fInstr + 1] = ownInstr
+                P.fLua[#P.fLua + 1] = luaMs
+                P.fOther[#P.fOther + 1] = otherMs
                 P.nativeTotal = P.nativeTotal + P.natives
                 P.allocKb = P.allocKb + ownKb
             end
@@ -236,18 +261,16 @@ end
 
 function P.start()
     P.frames, P.nativeTotal, P.recording, P.allocKb = {}, 0, true, 0
+    P.fInstr, P.fLua, P.fOther = {}, {}, {}
 end
 
-function P.stop()
-    P.recording = false
-    local f = P.frames
-    local n = #f
-    local total, peakFrame = 0, 0
+--- Moyenne, pire moyenne glissante sur ~1 s et pire image d'une suite de coûts.
+local function summarize(f)
+    local n, total, peakFrame = #f, 0, 0
     for i = 1, n do
         total = total + f[i]
         if f[i] > peakFrame then peakFrame = f[i] end
     end
-    -- moyenne glissante sur ~1 s (approximation de l'affichage de resmon)
     local win = math.floor(1000 / P.frameMs + 0.5)
     local peak1s, acc = 0, 0
     for i = 1, n do
@@ -258,17 +281,30 @@ function P.stop()
             if avg > peak1s then peak1s = avg end
         end
     end
+    return n > 0 and total / n or 0, peak1s, peakFrame, total
+end
+
+function P.stop()
+    P.recording = false
+    local avg, peak1s, peakFrame, total = summarize(P.frames)
+    local n = #P.frames
     local seconds = n * P.frameMs / 1000
+    local luaTotal, instrTotal = 0, 0
+    for i = 1, n do luaTotal, instrTotal = luaTotal + P.fLua[i], instrTotal + P.fInstr[i] end
     return {
         frames = n,
         seconds = seconds,
-        avg = n > 0 and total / n or 0,        -- ms par image (≈ resmon au repos)
+        avg = avg,                             -- ms par image (≈ resmon au repos)
         peak1s = peak1s,                       -- pire moyenne sur 1 s (≈ pic resmon)
         peakFrame = peakFrame,                 -- pire image isolée
         cpuPerSec = seconds > 0 and total / seconds or 0,
         nativesPerSec = seconds > 0 and P.nativeTotal / seconds or 0,
         allocKbPerSec = seconds > 0 and P.allocKb / seconds or 0,
+        luaTotalMs = luaTotal,                 -- temps Lua propre du script (niveau)
+        instrTotal = instrTotal,               -- instructions comptées (COUNT_INSTR=1)
     }
 end
+
+P.summarize = summarize
 
 return P
