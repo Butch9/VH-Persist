@@ -1,17 +1,32 @@
-# Vérification automatique à chaque push : syntaxe, lint, locales, events,
-# tests unitaires, simulations serveur/client, fuzz et tests SQL sur MariaDB.
+# Vérification automatique : syntaxe, lint, locales, events, tests unitaires,
+# simulations serveur/client, fuzz et tests SQL sur MariaDB.
+# Lancée à chaque push sur main et sur chaque pull request (pas de double exécution).
 name: Vérifications
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+# Jeton en lecture seule : la CI ne fait que lire le dépôt.
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # 10.6 = version minimale supportée (README), 10.11 = LTS courante
+        mariadb: ['10.6', '10.11']
     services:
       mariadb:
-        image: mariadb:10.11
+        image: mariadb:${{ matrix.mariadb }}
         env:
           MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
         ports:
@@ -20,13 +35,16 @@ jobs:
           --health-cmd="healthcheck.sh --connect --innodb_initialized"
           --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
-      - uses: actions/checkout@v4
+      # Action épinglée par SHA (v4.2.2) : un tag peut être déplacé, pas un commit.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
 
       - name: Outils (Lua 5.4, luacheck, client MariaDB)
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q lua5.4 liblua5.4-dev luarocks mariadb-client
-          sudo luarocks install luacheck
+          sudo luarocks install luacheck 1.2.0-1
 
       - name: Connexion à la base de test
         run: printf '[client]\nhost=127.0.0.1\nport=3306\nuser=root\n' > ~/.my.cnf
