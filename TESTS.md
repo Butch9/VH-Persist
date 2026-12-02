@@ -435,3 +435,10 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 ### C.4 Resmon réel (référence : docs/RESMON.md)
 - ▶ Serveur avec 40+ joueurs, majoritairement immobiles (RP) : `resmon` → ✔ `qbx_persistence` affiche `0.00` côté serveur la plupart du temps, pics ≤ `0.02`.
 - ▶ Noter les valeurs observées dans docs/RESMON.md (colonne « en jeu ») pour comparer au simulateur.
+
+## Version 2.2.1 (2026-12-02)
+
+### D.1 Chargement client
+- ▶ Se connecter, ouvrir F8 → ✔ aucune erreur `qbx_persistence` (en particulier pas de `global 'os'`
+  ni de `module 'client.snapshot' not found`).
+- ▶ `/mesvehicules` → ✔ le menu s'ouvre (preuve que les modules client sont chargés).

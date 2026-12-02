@@ -318,5 +318,29 @@ setCache('seat', false)
 R.advance(5000)
 check('repos : aucun thread client actif', #R.threads == 0, #R.threads)
 
+-------------------------------------------------------------------------------
+-- 9. Environnement client réel : pas de bibliothèque `os`
+--    (le Lua client de FiveM ne la fournit pas ; un accès plantait au chargement)
+-------------------------------------------------------------------------------
+do
+    local savedOs = os
+    local reloaded = {}
+    for name in pairs(package.loaded) do
+        if name:match('^shared%.') or name:match('^client%.') or name:match('^bridge%.')
+            or name == 'config.shared' then
+            reloaded[#reloaded + 1] = name
+        end
+    end
+    for _, name in ipairs(reloaded) do package.loaded[name] = nil end
+    os = nil
+    local ok, err = pcall(require, 'client.main')
+    local U2 = ok and require 'shared.utils'
+    local okNow, now = false, nil
+    if U2 then okNow, now = pcall(U2.nowMs) end
+    os = savedOs
+    check('client sans os : chargement des modules', ok, err)
+    check('client sans os : U.nowMs repli sur GetGameTimer', okNow and now == GetGameTimer(), now)
+end
+
 print(('%d tests client OK, %d échec(s)'):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

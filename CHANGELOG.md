@@ -4,6 +4,18 @@ Format : une section par version (voir `version` dans `fxmanifest.lua`).
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure = changement incompatible
 (config, base, exports), mineure = fonctionnalité, correctif = bug.
 
+## 2.2.1 — 2026-12-02
+
+### Corrigé
+- Côté client, tout le code plantait au chargement (`attempt to index a nil value (global 'os')`
+  dans `shared/utils.lua`) : le Lua client de FiveM ne fournit pas la bibliothèque `os`.
+  `U.nowMs` se replie désormais sur `GetGameTimer()` quand `os` est absent ; côté serveur, rien ne change.
+  Constaté au premier test en jeu sur le serveur de test.
+
+### Tests
+- `tools/client_test.lua` : rechargement des modules client sans `os`, comme en jeu (2 tests).
+  La simulation client fournissait `os`, ce qui masquait le bug.
+
 ## 2.2.0 — 2026-12-02
 
 Axes d'amélioration restants après l'audit v2.

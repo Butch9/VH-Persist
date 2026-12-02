@@ -39,12 +39,15 @@ function U.every(name, interval, fn)
 end
 
 -------------------------------------------------------------------------------
--- Temps (os.nanotime est une extension CfxLua ; repli sur os.clock)
+-- Temps (os.nanotime est une extension CfxLua ; repli sur os.clock).
+-- Côté client, la bibliothèque `os` n'existe pas : repli sur GetGameTimer (ms).
 -------------------------------------------------------------------------------
-local nanotime = os.nanotime
+local nanotime = os and os.nanotime
+local clock = os and os.clock
 function U.nowMs()
     if nanotime then return nanotime() / 1e6 end
-    return os.clock() * 1000
+    if clock then return clock() * 1000 end
+    return GetGameTimer()
 end
 
 -------------------------------------------------------------------------------
