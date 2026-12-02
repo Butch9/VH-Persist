@@ -47,16 +47,16 @@ Garde-la de côté : elle sera saisie dans txAdmin, jamais dans le dépôt ni da
 ## Étape 3 — Brancher Claude sur le VPS (toi, ~10 min, depuis le téléphone)
 
 1. Installe une application SSH sur ton téléphone (Termius, JuiceSSH…) et connecte-toi :
-   hôte = IP du VPS, utilisateur = `root`, mot de passe reçu.
-2. Copie-colle ces commandes une par une :
+   hôte = IP du VPS, utilisateur = celui donné par l'hébergeur (`ubuntu` chez OVH, sinon `root`).
+2. Copie-colle ces commandes une par une (`sudo` donne les droits administrateur à `ubuntu`) :
    ```bash
-   apt update && apt -y upgrade && apt -y install curl git tmux
-   adduser --disabled-password --gecos "" fivem      # utilisateur dédié (pas root)
-   usermod -aG sudo fivem && echo "fivem ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/fivem
-   su - fivem
+   sudo apt update && sudo apt -y upgrade
+   sudo apt -y install curl git tmux
    curl -fsSL https://claude.ai/install.sh | bash   # installe Claude Code
+   source ~/.bashrc
+   claude --version                                  # doit afficher un numéro de version
    ```
-3. Toujours dans la session `fivem` :
+3. Puis :
    ```bash
    mkdir -p ~/serveur && cd ~/serveur
    tmux new -s claude          # session qui survit à la déconnexion
@@ -141,7 +141,7 @@ points `À VÉRIFIER` de son README ; la mesure resmon réelle va dans son `docs
 - VPS : environ 10 à 25 € par mois selon l'hébergeur.
 - Clé Cfx.re : gratuite pour un serveur de test.
 - Remote Control doit rester lancé (tmux) pour que Claude ait accès. S'il s'arrête (redémarrage du VPS) :
-  se reconnecter en SSH, `su - fivem`, `tmux attach -t claude` (ou en recréer un) et relancer
+  se reconnecter en SSH, `tmux attach -t claude` (ou en recréer un) et relancer
   `claude remote-control`.
 
 ## Ce qu'il ne faut pas faire
