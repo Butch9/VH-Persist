@@ -6,7 +6,9 @@
 local config = require 'config.server'
 local U = require 'shared.utils'
 
-local categories = { 'framework', 'garage', 'keys', 'fuel', 'mileage', 'logs' }
+local categories = { 'framework', 'garage', 'keys', 'fuel', 'mileage', 'logs', 'notify' }
+-- Adaptateur de repli quand celui de la config ne se charge pas (« none » par défaut).
+local fallback = { notify = 'ox_lib' }
 -- Catégories sans adaptateur « none » : un échec est bloquant.
 local required = { framework = true }
 
@@ -20,8 +22,9 @@ for i = 1, #categories do
         if required[cat] then
             error(('[bluff-persist] adaptateur %s/%s impossible à charger : %s'):format(cat, name, mod))
         end
-        U.warn('Adaptateur %s/%s impossible à charger (%s) : repli sur "none"', cat, name, tostring(mod))
-        mod = require(('bridge.%s.none.server'):format(cat))
+        local repli = fallback[cat] or 'none'
+        U.warn('Adaptateur %s/%s impossible à charger (%s) : repli sur "%s"', cat, name, tostring(mod), repli)
+        mod = require(('bridge.%s.%s.server'):format(cat, repli))
     end
     Bridge[cat] = mod
     U.debug('bridge %s -> %s', cat, name)

@@ -310,6 +310,26 @@ R.serverSends('bluff-persist:client:profile', { 'ligne 1', 'ligne 2' })
 R.advance(100)
 check('profiling : notification staff', R.notifs[#R.notifs].description == 'ligne 1\nligne 2')
 
+-- notifications : bandeau bluff-ui quand la ressource tourne (format converti), sinon ox_lib
+do
+    local Bridge = require 'bridge.client'
+    local received
+    R.exports['bluff-ui'] = { notifier = function(data) received = data end }
+    R.resourceStates['bluff-ui'] = 'started'
+    local notifsBefore = #R.notifs
+    Bridge.notify.send({ title = 'Titre', description = 'Message', type = 'error', duration = 7000 })
+    check('notify bluff-ui : export notifier appelé', received ~= nil)
+    check('notify bluff-ui : format converti', received and received.type == 'erreur' and received.titre == 'Titre'
+        and received.message == 'Message' and received.duree == 7000)
+    check('notify bluff-ui : pas de notification ox_lib', #R.notifs == notifsBefore)
+    Bridge.notify.send({ description = 'x', type = 'inconnu' })
+    check('notify bluff-ui : type inconnu → info', received.type == 'info')
+    R.resourceStates['bluff-ui'] = nil
+    R.exports['bluff-ui'] = nil
+    Bridge.notify.send({ description = 'repli', type = 'success' })
+    check('notify bluff-ui arrêtée : repli ox_lib', R.notifs[#R.notifs].description == 'repli')
+end
+
 -------------------------------------------------------------------------------
 -- 8. Aucun thread client permanent au repos
 -------------------------------------------------------------------------------

@@ -25,6 +25,7 @@ return {
         fuel      = 'ox_fuel',         -- ox_fuel | native (natif GTA)
         mileage   = 'none',            -- none (adaptateur vide, à écrire si besoin)
         logs      = 'ox_lib',          -- ox_lib (lib.logger + webhook) | none (console)
+        notify    = 'bluff_ui',        -- bluff_ui (bandeau Bluff RP, repli ox_lib) | ox_lib
     },
 
     ---------------------------------------------------------------------------

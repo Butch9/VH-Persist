@@ -6,6 +6,7 @@
 local config = require 'config.shared'
 local U = require 'shared.utils'
 local L = require 'shared.locale'
+local Bridge = require 'bridge.client'
 
 local enabled = false
 local data = nil
@@ -82,7 +83,7 @@ end
 RegisterNetEvent('bluff-persist:client:debugToggle', function(on)
     enabled = on == true
     data = nil
-    lib.notify({ title = 'bluff-persist', description = enabled and L('debug_on') or L('debug_off'), type = 'inform' })
+    Bridge.notify.send({ title = 'bluff-persist', description = enabled and L('debug_on') or L('debug_off'), type = 'inform' })
     if enabled then CreateThread(loop) end
 end)
 

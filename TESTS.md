@@ -191,12 +191,22 @@ Hors jeu : exports, menu joueur, panneau staff (permissions, actions), spawn sta
 - ▶ Cliquer sur un véhicule → ✔ point GPS placé, notification.
 - ▶ Optionnel : `Commands.myVehiclesKey = 'F7'` → ✔ la touche ouvre le menu (modifiable dans Paramètres > Raccourcis).
 
-### 7.2 Notifications
-- ▶ Faire exploser un véhicule persistant (propriétaire connecté).
+### 7.1 bis Notifications bluff-ui
+- ▶ `/persist` hors véhicule, puis dans un véhicule → ✔ messages dans le bandeau Bluff (erreur puis succès), pas de notification ox_lib.
+- ▶ `/mesvehicules` → clic sur un véhicule → ✔ « point GPS » dans le bandeau Bluff.
+- ▶ `stop bluff-ui`, `/persist` hors véhicule → ✔ repli : notification ox_lib. `start bluff-ui`.
+
+### 7.2 Épave conservée / notifications
+- ▶ Défaut (`Policies.destroyed = 'keep'`) : faire exploser un véhicule persistant, attendre 1 min.
+- ✔ Aucune fourrière, aucune notification : l'épave reste en place ; `/mesvehicules` l'affiche « détruit ».
+- ▶ S'éloigner > despawnRadius puis revenir → ✔ l'épave réapparaît dans le même état (pas réparée).
+- ▶ La réparer (mécano / `/fix`), descendre → ✔ elle n'est plus affichée « détruit ».
+- ▶ Même chose en la coulant au port (`Policies.water = 'keep'`) → ✔ elle reste au fond.
+- ▶ Avec `Policies.destroyed = 'impound'` : faire exploser un véhicule (propriétaire connecté).
 - ✔ ~30 s plus tard : notification « Votre véhicule … envoyé en fourrière (détruit) », entité retirée,
   `player_vehicles.state = 2`, `garage = impoundlot`, `depotprice = 500`.
 - ▶ Le réparer avant les 30 s → ✔ rien ne se passe.
-- ▶ Pousser un véhicule dans l'eau (immersion > 75 %) → ✔ même chose avec « tombé à l'eau ».
+- ▶ Avec `Policies.water = 'impound'` : pousser un véhicule dans l'eau (immersion > 75 %) → ✔ même chose avec « tombé à l'eau ».
 - ▶ Tester `Policies.destroyed = 'insurance'` → ✔ retour au garage (`state = 1`), notification « assurance ».
 
 ### 7.3 Respawn : position sûre

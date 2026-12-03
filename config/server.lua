@@ -154,8 +154,11 @@ local server = {
     },
 
     Policies = {
-        destroyed  = 'impound',
-        water      = 'impound',
+        -- 'keep' par défaut : l'état du véhicule est conservé tel quel (épave, véhicule coulé),
+        -- sans envoi automatique en fourrière ni retour au garage (qui le ferait ressortir
+        -- dans son état du dernier rangement, donc « réparé »).
+        destroyed  = 'keep',
+        water      = 'keep',
         waterLevel = 0.75, -- niveau d'immersion (0–1) à partir duquel le véhicule est « dans l'eau »
         -- L'immersion est mesurée par le client, donc falsifiable : le serveur la CONFIRME avec
         -- la position réelle du véhicule. Sans confirmation, la politique « eau » ne s'applique pas.
