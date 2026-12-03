@@ -87,7 +87,12 @@ local function decode(data)
     return tonumber(gx), tonumber(gy), tonumber(gz), entries
 end
 
---- Passes de SetVehicleDamage jusqu'à approcher la déformation cible.
+--- Chocs successifs de SetVehicleDamage jusqu'à approcher la déformation cible.
+--- Mesuré en jeu (Sultan) : un choc hors carrosserie avec un grand rayon enfonce le point visé
+--- d'environ 0,004 m par unité de force, mais déforme aussi tout le véhicule (≈ 10 × plus au total).
+--- Un choc par point (29 chocs) écrasait donc la voiture (11,7 m obtenus pour 2,2 m visés).
+--- On frappe un seul point à la fois, le plus en retard, puis on remesure tout : les chocs
+--- suivants ne complètent que ce qui manque encore.
 local function applyPasses(vehicle, data)
     local gx, gy, gz, entries = decode(data)
     if not gx or #entries == 0 then return end
@@ -108,24 +113,30 @@ local function applyPasses(vehicle, data)
     local handlingMult = GetVehicleHandlingFloat(vehicle, 'CHandlingData', 'fDeformationDamageMult')
     if not handlingMult or handlingMult <= 0.05 then handlingMult = 0.05 end
     local force = cfg.damageMultiplier / handlingMult
+    local s = cfg.positionScale
 
-    for pass = 1, cfg.maxPasses do
+    for hit = 1, cfg.maxPasses do
         if not DoesEntityExist(vehicle) then return end
-        local remaining = 0
+        local worst, worstCur, worstDeficit, remaining = nil, 0, 0, 0
         for i = 1, #targets do
             local t = targets[i]
-            local cur = #GetVehicleDeformationAtPos(vehicle, t.p.x, t.p.y, t.p.z)
-            if cur < t.mag * cfg.tolerance then
-                remaining = remaining + 1
-                -- Le choc est donné depuis l'extérieur de la carrosserie (point mesuré × positionScale) :
-                -- depuis l'intérieur, SetVehicleDamage n'enfonce rien.
-                local s = cfg.positionScale
-                SetVehicleDamage(vehicle, t.p.x * s, t.p.y * s, t.p.z * s, (t.mag - cur) * force, cfg.radius, true)
+            if not t.stuck then
+                local cur = #GetVehicleDeformationAtPos(vehicle, t.p.x, t.p.y, t.p.z)
+                if cur < t.mag * cfg.tolerance then
+                    remaining = remaining + 1
+                    local deficit = t.mag - cur
+                    if deficit > worstDeficit then worst, worstCur, worstDeficit = t, cur, deficit end
+                end
             end
         end
-        U.debug('déformation passe %d : %d/%d points à compléter', pass, remaining, #targets)
-        if remaining == 0 then break end
+        U.debug('déformation choc %d : %d/%d points à compléter', hit, remaining, #targets)
+        if not worst then break end
+        SetVehicleDamage(vehicle, worst.p.x * s, worst.p.y * s, worst.p.z * s, worstDeficit * force, cfg.radius, true)
         Wait(cfg.passDelay)
+        if not DoesEntityExist(vehicle) then return end
+        -- point qui ne bouge plus (zone rigide, choc trop faible) : abandonné, pas de boucle inutile
+        local after = #GetVehicleDeformationAtPos(vehicle, worst.p.x, worst.p.y, worst.p.z)
+        if after - worstCur < 0.005 then worst.stuck = true end
     end
 end
 
@@ -143,11 +154,14 @@ function Deform.apply(vehicle, data)
     end
     busy = true
     -- Véhicule gelé par le serveur jusqu'à l'acquittement : sans physique active, SetVehicleDamage
-    -- n'a aucun effet. Dégel local le temps des passes (collision déjà chargée), puis regel.
+    -- n'a aucun effet. Dégel local le temps des passes (collision déjà chargée) ; il n'est regelé
+    -- que s'il est gelé par le staff (statebag qbxp:frozen), sinon il resterait figé.
     local frozen = IsEntityPositionFrozen(vehicle)
     if frozen then FreezeEntityPosition(vehicle, false) end
     local ok, err = pcall(applyPasses, vehicle, data)
-    if frozen and DoesEntityExist(vehicle) then FreezeEntityPosition(vehicle, true) end
+    if frozen and DoesEntityExist(vehicle) and Entity(vehicle).state['qbxp:frozen'] then
+        FreezeEntityPosition(vehicle, true)
+    end
     busy = false
     if not ok then U.debug('déformation : %s', tostring(err)) end
 end

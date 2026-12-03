@@ -35,7 +35,7 @@ read_globals = {
     'HasCollisionLoadedAroundEntity', 'RequestCollisionAtCoord', 'GetIsVehicleEngineRunning',
     'SetVehicleEngineOn', 'SetVehicleFuelLevel', 'GetVehicleFuelLevel', 'SetEntityInvincible',
     'SetVehicleCanBeVisiblyDamaged', 'IsEntityDead', 'GetEntitySubmergedLevel',
-    'GetModelDimensions', 'GetVehicleDeformationAtPos', 'SetVehicleDamage', 'GetVehicleHandlingFloat', 'IsEntityPositionFrozen',
+    'GetModelDimensions', 'GetVehicleDeformationAtPos', 'SetVehicleDamage', 'GetVehicleHandlingFloat', 'IsEntityPositionFrozen', 'SetVehicleKeepEngineOnWhenAbandoned',
     'GetInvokingResource', 'GetEntityPopulationType', 'RegisterKeyMapping', 'SetNewWaypoint', 'GetDisplayNameFromVehicleModel', 'GetLabelText',
     'IsModelInCdimage', 'IsModelAVehicle', 'IsThisModelABoat', 'IsThisModelAJetski', 'IsThisModelAHeli',
     'IsThisModelAPlane', 'IsThisModelABike', 'IsThisModelABicycle', 'IsThisModelATrain',

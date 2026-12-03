@@ -101,7 +101,10 @@ local function doRegister(entity, plate, opts)
     -- Entité réelle, déjà dans son état : « prête », donc ré-adoptée telle quelle à un restart de la
     -- ressource (sinon supprimée puis recréée, avec une déformation réappliquée approximativement).
     Entity(entity).state:set('qbxp:ready', true, true)
-    if U.hasFlag(flags, F.FROZEN) then FreezeEntityPosition(entity, true) end
+    if U.hasFlag(flags, F.FROZEN) then
+        FreezeEntityPosition(entity, true)
+        Entity(entity).state:set('qbxp:frozen', true, true)
+    end
     if U.hasFlag(flags, F.INVINCIBLE) then Entity(entity).state:set('qbxp:inv', true, true) end
 
     if owned and owned.state ~= 'out' then
@@ -182,6 +185,7 @@ function Persist.unregister(id, reason, opts)
             state:set('persistentId', nil, true)
             state:set('qbxp:ready', nil, true)
             state:set('qbxp:inv', nil, true)
+            state:set('qbxp:frozen', nil, true)
             Spawner.unprotect(entity)
             -- redevient un véhicule normal : pas de gel résiduel (spawn en cours ou flag staff)
             FreezeEntityPosition(entity, false)

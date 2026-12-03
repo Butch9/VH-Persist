@@ -28,6 +28,37 @@ local Snapshots = {
 -- Ingestion d'un snapshot (émetteur déjà validé par server/net.lua)
 -------------------------------------------------------------------------------
 local interactionReasons = { exit = true, engine = true }
+
+--- Fusion de deux déformations au format « gx,gy,gz|i:dx:dy:dz;… » : pour chaque point, la plus
+--- forte des deux. Grilles différentes (config modifiée) : la nouvelle mesure l'emporte.
+function Snapshots.mergeDeform(old, new)
+    local og, obody = old:match('^(%d+,%d+,%d+)|(.*)$')
+    local ng, nbody = new:match('^(%d+,%d+,%d+)|(.*)$')
+    if not og or not ng or og ~= ng then return new end
+    local byIndex, order = {}, {}
+    local function add(body)
+        for i, dx, dy, dz in body:gmatch('(%d+):([%-%d%.e]+):([%-%d%.e]+):([%-%d%.e]+)') do
+            local x, y, z = tonumber(dx), tonumber(dy), tonumber(dz)
+            local idx = tonumber(i)
+            if idx and x and y and z then
+                local mag = x * x + y * y + z * z
+                local cur = byIndex[idx]
+                if not cur then order[#order + 1] = idx end
+                if not cur or mag > cur.mag then
+                    byIndex[idx] = { mag = mag, txt = ('%s:%s:%s:%s'):format(i, dx, dy, dz) }
+                end
+            end
+        end
+    end
+    add(obody)
+    add(nbody)
+    table.sort(order)
+    local parts = {}
+    for k = 1, #order do parts[k] = byIndex[order[k]].txt end
+    local merged = ng .. '|' .. table.concat(parts, ';')
+    if #merged > config.Deformation.maxChars then return new end
+    return merged
+end
 local floor = math.floor
 local ensureHeavy = Saver.ensureHeavy
 
@@ -132,6 +163,10 @@ function Snapshots.ingest(src, rec, entity, reason, payload, pre)
             local heavy = ensureHeavy(rec)
             if not heavy then return false, 'stopping' end
             if rec.removed then return false, 'removed' end
+            -- Une mesure ne fait jamais baisser la déformation enregistrée : la réapplication après un
+            -- respawn est approximative (plus faible), et l'enregistrer effacerait peu à peu les dégâts.
+            -- Seule une carrosserie réparée (mesure « intacte » = false) les efface.
+            if deform and heavy.deform then deform = Snapshots.mergeDeform(heavy.deform, deform) end
             local dhash = deform and U.toSigned32(GetHashKey(deform)) or 0
             if dhash ~= (rec.deformHash or 0) then
                 rec.deformHash = dhash

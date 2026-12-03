@@ -463,6 +463,8 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 - ✔ Portières toujours ouvertes (on monte sans clé « verrouillé »), moteur qui tourne.
 - ▶ Même chose verrouillé, moteur coupé → ✔ verrouillé, moteur éteint.
 - ▶ `restart bluff-persist` à côté d'un véhicule ouvert moteur allumé → ✔ même résultat.
+- ▶ Revenir 5 fois de suite (> 350 m aller-retour) → ✔ jamais figé : on démarre et roule aussitôt.
+- ▶ `/padmin` → geler un véhicule, s'éloigner puis revenir → ✔ toujours gelé ; le dégeler → ✔ roule.
 
 ## Version 2.2.2 (2026-12-02)
 

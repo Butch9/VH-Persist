@@ -77,3 +77,21 @@ do
         require('server.persist').unregister(id, 'test', { deleteEntity = true })
     end
 end
+
+-- Gel staff : connu des clients par la statebag qbxp:frozen (sinon le client dégèle après l'application)
+do
+    local Persist = require 'server.persist'
+    local ent = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 8100.0, 8100.0, 30.0, 0.0)
+    SetVehicleNumberPlateText(ent, 'FROZ0001')
+    local ok, id
+    CreateThread(function() ok, id = Persist.register(ent, { owned = false, trusted = true }) end)
+    R.advance(1000)
+    local act
+    CreateThread(function() act = R.callbacks['bluff-persist:server:admin:action'](1, id, 'freeze') end)
+    R.advance(600)
+    check('gel staff : statebag qbxp:frozen posée', act == true and R.entities[ent].state['qbxp:frozen'] == true, tostring(act))
+    CreateThread(function() act = R.callbacks['bluff-persist:server:admin:action'](1, id, 'unfreeze') end)
+    R.advance(600)
+    check('dégel staff : statebag qbxp:frozen retirée', R.entities[ent].state['qbxp:frozen'] == nil)
+    Persist.unregister(id, 'test', { deleteEntity = true })
+end

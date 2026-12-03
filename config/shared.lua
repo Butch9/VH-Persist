@@ -71,10 +71,12 @@ return {
         threshold = 0.04,  -- déformation ignorée en dessous (m) : compression
         decimals = 2,      -- arrondi des valeurs stockées : compression
         -- Réapplication (client) : passes successives jusqu'à atteindre la cible
-        maxPasses = 10,
-        passDelay = 50,         -- ms entre deux passes
-        tolerance = 0.8,        -- une passe suffit si 80 % de la cible est atteinte
-        damageMultiplier = 300.0, -- force de SetVehicleDamage par mètre de déformation manquante (À RÉGLER en jeu)
+        maxPasses = 30,         -- nombre max de chocs (un point à la fois)
+        passDelay = 50,         -- ms entre deux chocs
+        tolerance = 0.8,        -- un point est atteint à 80 % de sa cible
+        -- Force par mètre manquant (× 1 / fDeformationDamageMult). Mesuré en jeu : ≈ 0,004 m par unité
+        -- de force sur la Sultan (mult 0,7) → 175 pour viser juste ; 140 vise un peu court (complété au choc suivant).
+        damageMultiplier = 140.0,
         -- Mesuré en jeu (/pdiagdeform, Sultan) : seul « point × 2 » + grand rayon enfonce la carrosserie
         -- (× 1 ou × 2 avec rayon 0.6 : 0 m). Le rayon de SetVehicleDamage n'est pas une distance en mètres.
         positionScale = 2.0,    -- choc donné au point mesuré × N (hors de la carrosserie)

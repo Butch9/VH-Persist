@@ -118,8 +118,9 @@ end
 local function setFrozen(rec, frozen)
     rec.flags = U.setFlag(rec.flags, F.FROZEN, frozen)
     Saver.markDirty(rec, D.META)
-    if rec.entity and DoesEntityExist(rec.entity) and rec.applied then
-        FreezeEntityPosition(rec.entity, frozen)
+    if rec.entity and DoesEntityExist(rec.entity) then
+        Entity(rec.entity).state:set('qbxp:frozen', frozen or nil, true)
+        if rec.applied then FreezeEntityPosition(rec.entity, frozen) end
     end
     return true
 end
