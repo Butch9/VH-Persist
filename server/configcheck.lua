@@ -90,7 +90,7 @@ local SCHEMA = {
     Debug = BOOL,
     Locale = enum('fr', 'en', 'auto'),
     Bridge = {
-        framework = IDENT, garage = IDENT, keys = IDENT, fuel = IDENT, mileage = IDENT, logs = IDENT,
+        framework = IDENT, garage = IDENT, keys = IDENT, fuel = IDENT, mileage = IDENT, logs = IDENT, notify = IDENT,
     },
     Garage = {
         table = IDENT,

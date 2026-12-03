@@ -191,6 +191,11 @@ Hors jeu : exports, menu joueur, panneau staff (permissions, actions), spawn sta
 - ▶ Cliquer sur un véhicule → ✔ point GPS placé, notification.
 - ▶ Optionnel : `Commands.myVehiclesKey = 'F7'` → ✔ la touche ouvre le menu (modifiable dans Paramètres > Raccourcis).
 
+### 7.1 bis Notifications bluff-ui
+- ▶ `/persist` hors véhicule, puis dans un véhicule → ✔ messages dans le bandeau Bluff (erreur puis succès), pas de notification ox_lib.
+- ▶ `/mesvehicules` → clic sur un véhicule → ✔ « point GPS » dans le bandeau Bluff.
+- ▶ `stop bluff-ui`, `/persist` hors véhicule → ✔ repli : notification ox_lib. `start bluff-ui`.
+
 ### 7.2 Épave conservée / notifications
 - ▶ Défaut (`Policies.destroyed = 'keep'`) : faire exploser un véhicule persistant, attendre 1 min.
 - ✔ Aucune fourrière, aucune notification : l'épave reste en place ; `/mesvehicules` l'affiche « détruit ».

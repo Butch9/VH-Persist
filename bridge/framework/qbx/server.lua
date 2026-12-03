@@ -4,7 +4,6 @@
       getCitizenId(src) -> string|nil
       getSourceByCitizenId(citizenid) -> number|nil
       getVehicleInfo(hash) -> { model = string, type = string }|nil
-      notify(src, message, type)
       isStaff(src) -> boolean
 ]]
 local M = {}
@@ -33,13 +32,6 @@ function M.getVehicleInfo(hash)
     local v = byHash and byHash[hash]
     if not v then return nil end
     return { model = v.model, type = v.type }
-end
-
---- Notification au joueur ; depuis la console serveur (src = 0), le message est affiché.
-function M.notify(src, message, kind)
-    if src == 0 then print(message) return end
-    if not src or src < 0 then return end
-    TriggerClientEvent('ox_lib:notify', src, { description = message, type = kind or 'inform' })
 end
 
 function M.isStaff(src)

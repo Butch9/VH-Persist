@@ -5,6 +5,7 @@
 local config = require 'config.shared'
 local U = require 'shared.utils'
 local L = require 'shared.locale'
+local Bridge = require 'bridge.client'
 
 local Menus = {}
 
@@ -37,7 +38,7 @@ function Menus.openMyVehicles()
     local list = lib.callback.await('bluff-persist:server:getMyVehicles', false)
     if list == false then return end -- rate limit
     if not list or #list == 0 then
-        lib.notify({ title = L('my_vehicles_title'), description = L('my_vehicles_empty'), type = 'inform' })
+        Bridge.notify.send({ title = L('my_vehicles_title'), description = L('my_vehicles_empty'), type = 'inform' })
         return
     end
 
@@ -54,7 +55,7 @@ function Menus.openMyVehicles()
             iconColor = v.state == 'live' and '#4ade80' or nil,
             onSelect = function()
                 SetNewWaypoint(v.x, v.y)
-                lib.notify({ title = L('my_vehicles_title'), description = L('gps_set', v.plate), type = 'success' })
+                Bridge.notify.send({ title = L('my_vehicles_title'), description = L('gps_set', v.plate), type = 'success' })
             end,
         }
     end
@@ -76,7 +77,7 @@ local openAdmin -- déclaration anticipée (les sous-menus reviennent à la list
 
 local function doAction(v, action, ring)
     local ok, msg = lib.callback.await('bluff-persist:server:admin:action', false, v.id, action)
-    lib.notify({
+    Bridge.notify.send({
         title = L('admin_title'),
         description = ok and L(msg or 'admin_action_ok', action, v.plate) or L('admin_action_fail', action),
         type = ok and 'success' or 'error',
@@ -179,7 +180,7 @@ function Menus.openSpawn()
     local model = tostring(input[1] or ''):lower()
     local hash = GetHashKey(model)
     if not IsModelInCdimage(hash) or not IsModelAVehicle(hash) then
-        lib.notify({ title = L('spawn_title'), description = L('spawn_bad_model', model), type = 'error' })
+        Bridge.notify.send({ title = L('spawn_title'), description = L('spawn_bad_model', model), type = 'error' })
         return
     end
     local vtype = input[2] == 'auto' and detectType(hash) or input[2]
@@ -189,9 +190,9 @@ function Menus.openSpawn()
         locked = input[4] == true, frozen = input[5] == true, invincible = input[6] == true,
     })
     if ok then
-        lib.notify({ title = L('spawn_title'), description = id and L('spawn_ok_persistent', model, id) or L('spawn_ok', model), type = 'success' })
+        Bridge.notify.send({ title = L('spawn_title'), description = id and L('spawn_ok_persistent', model, id) or L('spawn_ok', model), type = 'success' })
     else
-        lib.notify({ title = L('spawn_title'), description = L('spawn_fail', tostring(netIdOrErr)), type = 'error' })
+        Bridge.notify.send({ title = L('spawn_title'), description = L('spawn_fail', tostring(netIdOrErr)), type = 'error' })
     end
 end
 
@@ -203,7 +204,7 @@ RegisterNetEvent('bluff-persist:client:openSpawn', function() Menus.openSpawn() 
 RegisterNetEvent('bluff-persist:client:profile', function(lines)
     if type(lines) ~= 'table' then return end
     for i = 1, #lines do print('[bluff-persist] ' .. tostring(lines[i])) end
-    lib.notify({ title = L('profile_title'), description = table.concat(lines, '\n'), type = 'inform', duration = 15000 })
+    Bridge.notify.send({ title = L('profile_title'), description = table.concat(lines, '\n'), type = 'inform', duration = 15000 })
 end)
 
 return Menus

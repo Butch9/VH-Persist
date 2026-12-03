@@ -14,6 +14,11 @@ Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure = changemen
   `'impound'` / `'insurance'` / `'delete'` restent disponibles par config.
   Inchangé : l'abandon (`abandonDays = 7`, `abandonAction = 'impound'`).
 
+- Notifications : nouvelle catégorie d'adaptateur `Config.Bridge.notify`. Par défaut `bluff_ui` : toutes
+  les notifications (commandes, menus, fourrière, staff) passent par le bandeau de `bluff-ui`
+  (export client `notifier`, event serveur `bluff-ui:notifier`), repli sur `lib.notify` si `bluff-ui`
+  n'est pas démarrée. `ox_lib` garde l'ancien comportement. `notify` retiré de l'adaptateur framework.
+
 ### Corrigé
 - Une épave réparée (mécano, `/fix`) restait marquée « détruit » (`/mesvehicules`, `/padmin`) :
   la marque est retirée au premier snapshot où ni le client ni le serveur ne la voient détruite.

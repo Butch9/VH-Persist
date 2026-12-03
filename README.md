@@ -211,7 +211,9 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | `config/` | `shared.lua` (envoyé aux clients), `server.lua` (serveur seulement) |
 | `sql/migrations/` | schéma versionné, appliqué au démarrage (`persist_schema`) |
 
-**Écrire un adaptateur** : créer `bridge/<catégorie>/<nom>/server.lua` (et `client.lua` pour `fuel` et `mileage`) avec la même interface que l'adaptateur existant (documentée en tête de chaque fichier), puis mettre `Config.Bridge.<catégorie> = '<nom>'`.
+**Écrire un adaptateur** : créer `bridge/<catégorie>/<nom>/server.lua` (et `client.lua` pour `fuel`, `mileage` et `notify`) avec la même interface que l'adaptateur existant (documentée en tête de chaque fichier), puis mettre `Config.Bridge.<catégorie> = '<nom>'`.
+
+**Notifications** (`Config.Bridge.notify`) : `bluff_ui` (défaut) envoie toutes les notifications du script (commandes, menus, fourrière, staff) dans le bandeau de `bluff-ui` (export client `notifier`, event serveur `bluff-ui:notifier`), avec repli automatique sur `lib.notify` si `bluff-ui` n'est pas démarrée ; `ox_lib` force `lib.notify`.
 
 ---
 

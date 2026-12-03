@@ -23,7 +23,7 @@ local validActions = { impound = true, insurance = true, keep = true, delete = t
 local function notifyOwner(rec, key, ...)
     if not rec.citizenid then return end
     local src = Bridge.framework.getSourceByCitizenId(rec.citizenid)
-    if src then Bridge.framework.notify(src, L(key, ...), 'inform') end
+    if src then Bridge.notify.send(src, L(key, ...), 'inform') end
 end
 
 --- Applique une action à un véhicule. reason : texte libre pour les logs.

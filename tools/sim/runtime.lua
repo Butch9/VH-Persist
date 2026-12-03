@@ -247,6 +247,9 @@ end
 function IsDuplicityVersion() return true end
 function GetInvokingResource() return 'sim' end
 function GetCurrentResourceName() return 'bluff-persist' end
+-- état des autres ressources (R.resourceStates[nom] = 'started' pour simuler une ressource démarrée)
+R.resourceStates = {}
+function GetResourceState(name) return R.resourceStates[name] or 'missing' end
 function GetConvar(_, default) return default end
 function LoadResourceFile(_, path)
     local f = io.open(path, 'r')

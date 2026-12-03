@@ -15,7 +15,7 @@ read_globals = {
     'Citizen', 'CreateThread', 'Wait', 'SetTimeout', 'promise', 'json', 'exports', 'source',
     'AddEventHandler', 'RegisterNetEvent', 'TriggerClientEvent', 'TriggerLatentClientEvent', 'TriggerServerEvent', 'TriggerEvent',
     'AddStateBagChangeHandler', 'GetEntityFromStateBagName', 'Entity', 'GlobalState', 'Player',
-    'GetCurrentResourceName', 'LoadResourceFile', 'GetConvar', 'IsDuplicityVersion', 'GetGameTimer',
+    'GetCurrentResourceName', 'GetResourceState', 'LoadResourceFile', 'GetConvar', 'IsDuplicityVersion', 'GetGameTimer',
     'GetHashKey', 'PerformHttpRequest', 'RegisterCommand', 'vector3', 'vec3',
     -- ox_lib / oxmysql
     'lib', 'cache', 'MySQL',

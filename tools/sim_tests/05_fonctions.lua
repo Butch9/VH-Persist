@@ -118,6 +118,25 @@ check('détruit (impound) : entité supprimée', R.entities[wreck.entity or -1] 
 check('détruit (impound) : propriétaire notifié', notifAfter > notifBefore)
 config.Policies.destroyed = destroyedDefault
 
+-- 20 bis. Notifications serveur : bandeau bluff-ui quand la ressource tourne, sinon ox_lib
+do
+    local Bridge = require 'bridge.server'
+    local function lastEvent()
+        local ev = R.clientEvents[#R.clientEvents]
+        return ev and ev.name, ev and ev.args
+    end
+    R.resourceStates['bluff-ui'] = 'started'
+    Bridge.notify.send(1, 'msg', 'success')
+    local name, args = lastEvent()
+    check('notify bluff-ui : event bluff-ui:notifier', name == 'bluff-ui:notifier', name)
+    check('notify bluff-ui : type converti', args and type(args[1]) == 'table' and args[1].type == 'succes'
+        and args[1].message == 'msg')
+    R.resourceStates['bluff-ui'] = nil
+    Bridge.notify.send(1, 'msg2', 'error')
+    name = lastEvent()
+    check('notify bluff-ui arrêtée : repli ox_lib:notify', name == 'ox_lib:notify', name)
+end
+
 -- 21. Abandon
 local Policies = require 'server.policies'
 local old
