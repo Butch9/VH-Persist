@@ -1,4 +1,4 @@
-# Consignes pour Claude (dépôt qbx_persistence)
+# Consignes pour Claude (dépôt bluff-persist)
 
 ## Git
 - Le propriétaire du dépôt a autorisé le **push direct sur `main`** pour toute la suite (décision du 2026-12-01).

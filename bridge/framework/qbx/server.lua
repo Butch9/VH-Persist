@@ -9,7 +9,7 @@
 ]]
 local M = {}
 
-M.STAFF_ACE = 'qbx_persistence.staff'
+M.STAFF_ACE = 'bluff-persist.staff'
 
 function M.getCitizenId(src)
     local player = exports.qbx_core:GetPlayer(src)

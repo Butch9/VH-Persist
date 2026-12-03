@@ -1,5 +1,5 @@
 --[[
-    qbx_persistence — point d'entrée client.
+    bluff-persist — point d'entrée client.
     Aucune boucle permanente : uniquement des handlers d'événements.
 ]]
 local config = require 'config.shared'
@@ -15,7 +15,7 @@ local function onDriverExit(vehicle)
     if Snapshot.isPersistent(vehicle) then
         Snapshot.send(vehicle, 'exit')
     elseif config.Save.autoPersistOwned then
-        TriggerServerEvent('qbx_persistence:server:candidate', VehToNet(vehicle))
+        TriggerServerEvent('bluff-persist:server:candidate', VehToNet(vehicle))
     end
 end
 
@@ -73,7 +73,7 @@ AddEventHandler('gameEventTriggered', function(name, args)
 end)
 
 -- Le serveur demande l'état d'un véhicule dont on est propriétaire réseau
-RegisterNetEvent('qbx_persistence:client:requestSnapshot', function(netId, reqId)
+RegisterNetEvent('bluff-persist:client:requestSnapshot', function(netId, reqId)
     if not NetworkDoesNetworkIdExist(netId) then return end
     local vehicle = NetToVeh(netId)
     if vehicle == 0 or NetworkGetEntityOwner(vehicle) ~= cache.playerId then return end

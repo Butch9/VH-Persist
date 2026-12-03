@@ -1,5 +1,5 @@
 --[[
-    qbx_persistence — point d'entrée serveur : démarrage et cycle de vie.
+    bluff-persist — point d'entrée serveur : démarrage et cycle de vie.
 ]]
 local config = require 'config.server'
 local U = require 'shared.utils'
@@ -9,7 +9,7 @@ local U = require 'shared.utils'
 local configErrors = require('server.configcheck').run(config)
 if #configErrors > 0 then
     for i = 1, #configErrors do U.warn('config : %s', configErrors[i]) end
-    U.warn('configuration invalide (%d erreur(s)) : qbx_persistence est INACTIF. Corrigez puis redémarrez la ressource.', #configErrors)
+    U.warn('configuration invalide (%d erreur(s)) : bluff-persist est INACTIF. Corrigez puis redémarrez la ressource.', #configErrors)
     local status = { ready = false, error = ('configuration invalide : %s'):format(configErrors[1]), configErrors = configErrors }
     exports('GetStatus', function() return status end)
     exports('SelfCheck', function() return false, #configErrors, configErrors end)
@@ -33,13 +33,13 @@ local Policies = require 'server.policies'
 local Exclusions = require 'server.exclusions'
 
 local RESOURCE = GetCurrentResourceName()
-if RESOURCE ~= 'qbx_persistence' then
-    U.warn('La ressource s\'appelle "%s" au lieu de "qbx_persistence" : renommez le dossier.', RESOURCE)
+if RESOURCE ~= 'bluff-persist' then
+    U.warn('La ressource s\'appelle "%s" au lieu de "bluff-persist" : renommez le dossier.', RESOURCE)
 end
 
 -- ACE staff : accordée au groupe configuré. lib.addAce exécute `add_ace` depuis ox_lib :
 -- server.cfg doit contenir `add_ace resource.ox_lib command.add_ace allow` (README).
-local STAFF_ACE = Bridge.framework.STAFF_ACE or 'qbx_persistence.staff'
+local STAFF_ACE = Bridge.framework.STAFF_ACE or 'bluff-persist.staff'
 if not IsPrincipalAceAllowed(config.Permissions.group, STAFF_ACE) then
     lib.addAce(config.Permissions.group, STAFF_ACE, true)
 end
@@ -165,7 +165,7 @@ local function safeBoot()
     end
     Status.error = tostring(err)
     U.warn('démarrage interrompu : %s', Status.error)
-    U.warn('qbx_persistence est INACTIF (aucune sauvegarde, aucun spawn). Corrigez puis redémarrez la ressource.')
+    U.warn('bluff-persist est INACTIF (aucune sauvegarde, aucun spawn). Corrigez puis redémarrez la ressource.')
     Bridge.logs.log(0, 'boot:failed', Status.error)
 end
 

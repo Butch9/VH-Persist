@@ -47,7 +47,7 @@ end
 
 local FILES = {
     '00_demarrage', '01_streaming', '02_antidoublon', '03_sauvegarde', '04_securite',
-    '05_fonctions', '06_charge_invariants', '07_audit_v1', '08_audit_v2', '09_correctifs_2_2_2',
+    '05_fonctions', '06_charge_invariants', '07_audit_v1', '08_audit_v2', '09_correctifs_2_2_2', '10_verrou_moteur',
 }
 for _, name in ipairs(FILES) do
     local before = passed + failed

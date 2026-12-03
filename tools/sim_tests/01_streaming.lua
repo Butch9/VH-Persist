@@ -61,7 +61,7 @@ check('hystérésis : pas de despawn entre spawn et despawn radius', probe.spawn
 local SnapshotsEarly = require 'server.snapshots'
 -- véhicules restés garés (jamais utilisés depuis leur dernier snapshot) : aucune demande au client
 local requestsBefore = 0
-for _, ev in ipairs(R.clientEvents) do if ev.name == 'qbx_persistence:client:requestSnapshot' then requestsBefore = requestsBefore + 1 end end
+for _, ev in ipairs(R.clientEvents) do if ev.name == 'bluff-persist:client:requestSnapshot' then requestsBefore = requestsBefore + 1 end end
 -- un véhicule « utilisé » (déplacé depuis son dernier snapshot) : snapshot final demandé
 local usedRec
 for _, rec in pairs(Store.records) do if rec.spawnState == 'live' and rec.x < 100 then usedRec = rec break end end
@@ -72,7 +72,7 @@ R.movePlayer(1, 380.0, 120.0)
 -- véhicules garés encore dans un chunk proche : ré-examinés à leur tranche (≤ coldPollEvery ticks)
 R.advance(config.Streaming.coldPollEvery * config.Streaming.tickInterval + 6000)
 local requestsAfter = 0
-for _, ev in ipairs(R.clientEvents) do if ev.name == 'qbx_persistence:client:requestSnapshot' then requestsAfter = requestsAfter + 1 end end
+for _, ev in ipairs(R.clientEvents) do if ev.name == 'bluff-persist:client:requestSnapshot' then requestsAfter = requestsAfter + 1 end end
 check('despawn : snapshot final reçu pour un véhicule utilisé', SnapshotsEarly.stats.snapshots > snapsBeforeDespawn,
     SnapshotsEarly.stats.snapshots - snapsBeforeDespawn)
 check('despawn : aucune demande pour les véhicules restés garés', requestsAfter - requestsBefore == 1, requestsAfter - requestsBefore)

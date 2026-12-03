@@ -1,4 +1,4 @@
--- Migration 001 : tables de qbx_persistence (MariaDB 10.6+)
+-- Migration 001 : tables de bluff-persist (MariaDB 10.6+)
 -- Idempotente (IF NOT EXISTS) : peut être relancée sans risque.
 -- Appliquée automatiquement au démarrage (Database.autoInstall = true), une seule fois
 -- (table persist_schema). Ne pas modifier une migration déjà livrée : en ajouter une nouvelle.

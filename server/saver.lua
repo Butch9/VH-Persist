@@ -316,15 +316,19 @@ end
 -------------------------------------------------------------------------------
 -- Lecture de l'état connu du serveur / chargement des données lourdes
 -------------------------------------------------------------------------------
---- Met à jour position/bucket/verrou depuis les natifs serveur.
---- Renvoie la distance parcourue et si des flags ont changé.
+--- Met à jour position/bucket/verrou/moteur depuis les natifs serveur (verrou : état de
+--- l'adaptateur clés). Renvoie la distance parcourue et si des flags ont changé.
 function Saver.readServerState(rec, entity)
     local coords = GetEntityCoords(entity)
     local heading = GetEntityHeading(entity)
     local bucket = GetEntityRoutingBucket(entity)
     local moved = Store.setPosition(rec, coords.x, coords.y, coords.z, heading, bucket)
 
-    local flags = U.setFlag(rec.flags, F.LOCKED, U.isLockedStatus(GetVehicleDoorLockStatus(entity)))
+    local flags = U.setFlag(rec.flags, F.LOCKED, Bridge.keys.isLocked(entity))
+    -- Moteur laissé allumé sans conducteur : aucun snapshot client ne le signale (la
+    -- surveillance « moteur coupé » ne tourne qu'en conduisant). Lu ici, il est enregistré
+    -- aussi au despawn par éloignement.
+    flags = U.setFlag(flags, F.ENGINE, GetIsVehicleEngineRunning(entity) == true)
     local flagsChanged = flags ~= rec.flags
     rec.flags = flags
     return moved, flagsChanged

@@ -327,7 +327,7 @@ function Snapshots.requestSnapshot(rec, timeout)
     local p = promise.new()
     pending[reqId] = { id = rec.id, src = owner, p = p }
 
-    TriggerClientEvent('qbx_persistence:client:requestSnapshot', owner, rec.netId or NetworkGetNetworkIdFromEntity(entity), reqId)
+    TriggerClientEvent('bluff-persist:client:requestSnapshot', owner, rec.netId or NetworkGetNetworkIdFromEntity(entity), reqId)
     SetTimeout(timeout or config.Save.snapshotTimeout, function()
         local req = pending[reqId]
         if req then

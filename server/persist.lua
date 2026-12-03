@@ -64,7 +64,7 @@ local function doRegister(entity, plate, opts)
     local coords = GetEntityCoords(entity)
     local flags = opts.flags or 0
     if not owned then flags = flags | F.STAFF end
-    flags = U.setFlag(flags, F.LOCKED, U.isLockedStatus(GetVehicleDoorLockStatus(entity)))
+    flags = U.setFlag(flags, F.LOCKED, Bridge.keys.isLocked(entity))
 
     local rec = {
         vehicleId = owned and owned.vehicleId or nil,

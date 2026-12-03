@@ -1,4 +1,4 @@
-# Simulation resmon — qbx_persistence
+# Simulation resmon — bluff-persist
 
 > Estimation **hors jeu**, reproductible avec `lua5.4 tools/resmon_sim.lua`. Ce n'est pas le resmon de FiveM.
 > La seule mesure qui fera foi est celle en jeu (TESTS.md, section « Performances resmon »).

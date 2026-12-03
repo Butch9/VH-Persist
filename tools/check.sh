@@ -43,13 +43,13 @@ def scan(pattern, files):
     return out
 server = [f for f in src if f.startswith('server/') or f.endswith('server.lua')]
 client = [f for f in src if f.startswith('client/') or f.endswith('client.lua')]
-s_reg = scan(r"RegisterNetEvent\('(qbx_persistence:server:[\w:]+)'", server)
-c_reg = scan(r"RegisterNetEvent\('(qbx_persistence:client:[\w:]+)'", client)
-c_emit = scan(r"TriggerServerEvent\('(qbx_persistence:[\w:]+)'", client)
-# émis par le serveur : tout littéral 'qbx_persistence:client:...' (TriggerClientEvent direct ou via un helper)
-s_emit = scan(r"'(qbx_persistence:client:[\w:]+)'", server)  # TriggerClientEvent / TriggerLatentClientEvent / helpers
-s_cb = scan(r"(?:lib\.callback\.register|staffCallback)\('(qbx_persistence:[\w:]+)'", server)
-c_cb = scan(r"lib\.callback\.await\('(qbx_persistence:[\w:]+)'", client)
+s_reg = scan(r"RegisterNetEvent\('(bluff-persist:server:[\w:]+)'", server)
+c_reg = scan(r"RegisterNetEvent\('(bluff-persist:client:[\w:]+)'", client)
+c_emit = scan(r"TriggerServerEvent\('(bluff-persist:[\w:]+)'", client)
+# émis par le serveur : tout littéral 'bluff-persist:client:...' (TriggerClientEvent direct ou via un helper)
+s_emit = scan(r"'(bluff-persist:client:[\w:]+)'", server)  # TriggerClientEvent / TriggerLatentClientEvent / helpers
+s_cb = scan(r"(?:lib\.callback\.register|staffCallback)\('(bluff-persist:[\w:]+)'", server)
+c_cb = scan(r"lib\.callback\.await\('(bluff-persist:[\w:]+)'", client)
 ok = True
 for e in sorted(c_emit - s_reg): print('Émis par le client mais non enregistré côté serveur :', e); ok = False
 for e in sorted(s_emit - c_reg): print('Émis par le serveur mais non enregistré côté client :', e); ok = False

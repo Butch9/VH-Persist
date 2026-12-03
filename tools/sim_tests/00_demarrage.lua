@@ -30,14 +30,14 @@ end
 
 -- Clients simulés : acquittent l'application, répondent aux demandes de snapshot
 R.clientHandlers = {
-    ['qbx_persistence:client:apply'] = function(target, netId, token)
-        R.clientSends(target, 'qbx_persistence:server:applied', netId, token, nil)
+    ['bluff-persist:client:apply'] = function(target, netId, token)
+        R.clientSends(target, 'bluff-persist:server:applied', netId, token, nil)
     end,
-    ['qbx_persistence:client:requestSnapshot'] = function(target, netId, reqId)
+    ['bluff-persist:client:requestSnapshot'] = function(target, netId, reqId)
         local h = NetworkGetEntityFromNetworkId(netId)
         local e = R.entities[h]
         if not e then return end
-        R.clientSends(target, 'qbx_persistence:server:snapshot', netId, 'request',
+        R.clientSends(target, 'bluff-persist:server:snapshot', netId, 'request',
             { props = { plate = e.plate, model = e.model, bodyHealth = 1000.0 }, extra = { engineOn = false } }, reqId)
     end,
 }
@@ -91,14 +91,14 @@ do
     SetVehicleNumberPlateText(pre, 'SIM00001') -- plaque d'un véhicule persistant en base
     R.entities[pre].driver = R.players[50].ped
     local inserts0 = R.db.inserts
-    R.clientSends(50, 'qbx_persistence:server:candidate', R.entities[pre].netId)
-    R.clientSends(50, 'qbx_persistence:server:snapshot', R.entities[pre].netId, 'exit', { props = {} })
-    R.clientSends(50, 'qbx_persistence:server:applied', R.entities[pre].netId, 1, nil)
+    R.clientSends(50, 'bluff-persist:server:candidate', R.entities[pre].netId)
+    R.clientSends(50, 'bluff-persist:server:snapshot', R.entities[pre].netId, 'exit', { props = {} })
+    R.clientSends(50, 'bluff-persist:server:applied', R.entities[pre].netId, 1, nil)
     local okExp, errExp
     CreateThread(function() okExp, errExp = R.myExports.SetPersistent(pre, true) end)
     local myList, staffList
-    CreateThread(function() myList = R.callbacks['qbx_persistence:server:getMyVehicles'](50) end)
-    CreateThread(function() staffList = R.callbacks['qbx_persistence:server:admin:list'](50, 0) end)
+    CreateThread(function() myList = R.callbacks['bluff-persist:server:getMyVehicles'](50) end)
+    CreateThread(function() staffList = R.callbacks['bluff-persist:server:admin:list'](50, 0) end)
     R.advance(1000)
     check('avant démarrage : export SetPersistent refusé', okExp == false and errExp == 'not_ready', errExp)
     check('avant démarrage : aucune insertion en base', R.db.inserts == inserts0)

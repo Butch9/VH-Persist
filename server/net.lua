@@ -18,7 +18,7 @@ local AntiDupe = require 'server.antidupe'
 -- Acquittement d'application des props
 -- args : netId, token, correction { x, y, z, h } | nil
 -------------------------------------------------------------------------------
-RegisterNetEvent('qbx_persistence:server:applied', function(netId, token, correction)
+RegisterNetEvent('bluff-persist:server:applied', function(netId, token, correction)
     local src = source
     if not Store.ready then return end
     if not Security.allow(src, 'applied') then return end
@@ -42,7 +42,7 @@ end)
 -------------------------------------------------------------------------------
 local validReasons = { exit = true, engine = true, damage = true, request = true }
 
-RegisterNetEvent('qbx_persistence:server:snapshot', function(netId, reason, payload, reqId)
+RegisterNetEvent('bluff-persist:server:snapshot', function(netId, reason, payload, reqId)
     local src = source
     if not Store.ready then return end
     -- Réponse à une demande du serveur : bornée par le serveur lui-même (une demande en
@@ -82,7 +82,7 @@ end)
 -------------------------------------------------------------------------------
 local negativeCache = {} -- plaque -> horodatage d'expiration
 
-RegisterNetEvent('qbx_persistence:server:candidate', function(netId)
+RegisterNetEvent('bluff-persist:server:candidate', function(netId)
     local src = source
     if not Store.ready then return end
     if not config.Save.autoPersistOwned or not Bridge.garage.enabled then return end

@@ -31,31 +31,31 @@ check('export ForceSave', fsOk == true)
 R.exports.qbx_core = { GetPlayer = function(src) return { PlayerData = { citizenid = someLive.citizenid, source = src } } end,
     GetPlayerByCitizenId = function(cid) return { PlayerData = { citizenid = cid, source = 1 } } end }
 local myList
-CreateThread(function() myList = R.callbacks['qbx_persistence:server:getMyVehicles'](1) end)
+CreateThread(function() myList = R.callbacks['bluff-persist:server:getMyVehicles'](1) end)
 R.advance(600)
 check('menu joueur : liste de ses véhicules', type(myList) == 'table' and #myList == 1 and myList[1].id == someLive.id)
 
 -- 18. Panneau staff
 local listRes
-CreateThread(function() listRes = R.callbacks['qbx_persistence:server:admin:list'](1, 0) end)
+CreateThread(function() listRes = R.callbacks['bluff-persist:server:admin:list'](1, 0) end)
 R.advance(600)
 check('panneau : liste du chunk', type(listRes) == 'table' and listRes.total > 0 and #listRes.vehicles > 0)
 local frOk
-CreateThread(function() frOk = R.callbacks['qbx_persistence:server:admin:action'](1, someLive.id, 'freeze') end)
+CreateThread(function() frOk = R.callbacks['bluff-persist:server:admin:action'](1, someLive.id, 'freeze') end)
 R.advance(600)
 check('panneau : gel', frOk == true and (someLive.flags & Store.F.FROZEN) ~= 0 and R.entities[someLive.entity].frozen == true)
-CreateThread(function() R.callbacks['qbx_persistence:server:admin:action'](1, someLive.id, 'unfreeze') end)
+CreateThread(function() R.callbacks['bluff-persist:server:admin:action'](1, someLive.id, 'unfreeze') end)
 R.advance(600)
 check('panneau : dégel', (someLive.flags & Store.F.FROZEN) == 0 and R.entities[someLive.entity].frozen == false)
 local badAction
-CreateThread(function() badAction = R.callbacks['qbx_persistence:server:admin:action'](1, someLive.id, 'explode') end)
+CreateThread(function() badAction = R.callbacks['bluff-persist:server:admin:action'](1, someLive.id, 'explode') end)
 R.advance(600)
 check('panneau : action inconnue refusée', badAction == false)
 -- non staff
 local oldAce = IsPlayerAceAllowed
 IsPlayerAceAllowed = function() return false end
 local denied
-CreateThread(function() denied = R.callbacks['qbx_persistence:server:admin:list'](1, 0) end)
+CreateThread(function() denied = R.callbacks['bluff-persist:server:admin:list'](1, 0) end)
 R.advance(600)
 check('panneau : refusé sans permission', denied == false)
 IsPlayerAceAllowed = oldAce
@@ -63,12 +63,12 @@ IsPlayerAceAllowed = oldAce
 -- 19. Spawn staff persistant
 local spOk, spNet, spId
 CreateThread(function()
-    spOk, spNet, spId = R.callbacks['qbx_persistence:server:admin:spawn'](1, { model = 'sultan', vtype = 'automobile', persistent = true, locked = true })
+    spOk, spNet, spId = R.callbacks['bluff-persist:server:admin:spawn'](1, { model = 'sultan', vtype = 'automobile', persistent = true, locked = true })
 end)
 R.advance(3000)
 check('spawn staff persistant', spOk == true and spId and Store.get(spId) ~= nil and (Store.get(spId).flags & Store.F.STAFF) ~= 0, spNet)
 local badSpawn
-CreateThread(function() badSpawn = R.callbacks['qbx_persistence:server:admin:spawn'](1, { model = "x'; DROP TABLE" }) end)
+CreateThread(function() badSpawn = R.callbacks['bluff-persist:server:admin:spawn'](1, { model = "x'; DROP TABLE" }) end)
 R.advance(600)
 check('spawn staff : modèle invalide refusé', badSpawn == false)
 
@@ -79,14 +79,14 @@ local we = R.entities[wreck.entity]
 R.movePlayer(1, wreck.x + 2.0, wreck.y)
 R.advance(3000)
 -- le client prétend « détruit » mais le serveur voit un moteur intact : ignoré
-R.clientSends(1, 'qbx_persistence:server:snapshot', we.netId, 'damage', { props = { plate = we.plate, model = we.model }, extra = { destroyed = true } })
+R.clientSends(1, 'bluff-persist:server:snapshot', we.netId, 'damage', { props = { plate = we.plate, model = we.model }, extra = { destroyed = true } })
 R.advance(config.Policies.delay * 1000 + 2000)
 check('détruit : non confirmé par le serveur → ignoré', Store.get(wreck.id) ~= nil)
 we.engine = -4000.0
 R.advance(3000)
 local notifBefore = 0
 for _, ev in ipairs(R.clientEvents) do if ev.name == 'ox_lib:notify' then notifBefore = notifBefore + 1 end end
-R.clientSends(1, 'qbx_persistence:server:snapshot', we.netId, 'damage', { props = { plate = we.plate, model = we.model, color1 = 3 }, extra = { destroyed = true } })
+R.clientSends(1, 'bluff-persist:server:snapshot', we.netId, 'damage', { props = { plate = we.plate, model = we.model, color1 = 3 }, extra = { destroyed = true } })
 R.advance(config.Policies.delay * 1000 + 2000)
 local notifAfter = 0
 for _, ev in ipairs(R.clientEvents) do if ev.name == 'ox_lib:notify' then notifAfter = notifAfter + 1 end end
@@ -115,12 +115,12 @@ R.advance(15000)
 local de = R.entities[dr.entity]
 -- simule un véhicule respawné (props + déformation appliquées)
 dr.deformPristine = true
-R.clientSends(1, 'qbx_persistence:server:snapshot', de.netId, 'exit',
+R.clientSends(1, 'bluff-persist:server:snapshot', de.netId, 'exit',
     { props = { plate = de.plate, model = de.model }, deform = '5,7,3|2:0.3:0:0' })
 R.advance(600)
 check('respawn : déformation ré-appliquée non ré-échantillonnée', (Store.getHeavy(dr.id).deform or '') ~= '5,7,3|2:0.3:0:0')
 R.advance(10000)
-R.clientSends(1, 'qbx_persistence:server:snapshot', de.netId, 'damage',
+R.clientSends(1, 'bluff-persist:server:snapshot', de.netId, 'damage',
     { props = { plate = de.plate, model = de.model }, deform = '5,7,3|2:0.3:0:0' })
 R.advance(600)
 check('respawn : nouveaux dégâts pris en compte', Store.getHeavy(dr.id).deform == '5,7,3|2:0.3:0:0')
@@ -151,14 +151,14 @@ R.movePlayer(1, 4050.0, 4050.0)
 R.advance(2000)
 local shellVeh = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 4052.0, 4050.0, 30.0, 0.0)
 SetVehicleNumberPlateText(shellVeh, 'SHELL01')
-R.clientSends(1, 'qbx_persistence:server:candidate', R.entities[shellVeh].netId)
+R.clientSends(1, 'bluff-persist:server:candidate', R.entities[shellVeh].netId)
 R.advance(500)
 check('exclusion : pas d\'auto-persistance dans un shell', Store.getByPlate('SHELL01') == nil)
 R.movePlayer(1, 3000.0, 3000.0)
 R.advance(2000)
 local outVeh = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 3002.0, 3000.0, 30.0, 0.0)
 SetVehicleNumberPlateText(outVeh, 'OUTSIDE1')
-R.clientSends(1, 'qbx_persistence:server:candidate', R.entities[outVeh].netId)
+R.clientSends(1, 'bluff-persist:server:candidate', R.entities[outVeh].netId)
 R.advance(500)
 local outRec = Store.getByPlate('OUTSIDE1')
 check('exclusion : témoin hors zone persistant', outRec ~= nil)

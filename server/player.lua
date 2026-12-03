@@ -49,7 +49,7 @@ function Player.listFor(citizenid)
     return out
 end
 
-lib.callback.register('qbx_persistence:server:getMyVehicles', function(src)
+lib.callback.register('bluff-persist:server:getMyVehicles', function(src)
     if not Security.allow(src, 'player') or not Store.ready then return false end
     return Player.listFor(Bridge.framework.getCitizenId(src))
 end)

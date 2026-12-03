@@ -1,4 +1,4 @@
-# qbx_persistence — Plan d'architecture (Phase 1)
+# bluff-persist — Plan d'architecture (Phase 1)
 
 > Statut : **validé** (réponses par défaut aux questions de la section 12). Implémenté en phases 2 à 8 ; écarts et détails dans le README.
 > Légende : `À VÉRIFIER` = point que je ne peux pas confirmer sans serveur réel.
@@ -142,7 +142,7 @@ Record = {
 2. Chargement des props (LRU ou `SELECT` unitaire).
 3. `CreateVehicleServerSetter(hash, vtype, x, y, z, h)` → attente `DoesEntityExist` (timeout) → `SetEntityOrphanMode(veh, 2)` (KeepEntity) → `SetEntityRoutingBucket` → `SetVehicleNumberPlateText` → `SetVehicleDoorsLocked` / `FreezeEntityPosition` selon flags.
 4. Statebags **minimales** : `persistentId` (int) et `qbxp:applied` (bool). Rien de lourd.
-5. Attente d'un propriétaire réseau (`NetworkGetEntityOwner`), puis **événement ciblé** `qbx_persistence:client:apply` envoyé **au seul propriétaire** avec props + déformation + jeton. → Aucune grosse donnée répliquée à tous les clients ni gardée dans une statebag.
+5. Attente d'un propriétaire réseau (`NetworkGetEntityOwner`), puis **événement ciblé** `bluff-persist:client:apply` envoyé **au seul propriétaire** avec props + déformation + jeton. → Aucune grosse donnée répliquée à tous les clients ni gardée dans une statebag.
 6. Le client applique (`lib.setVehicleProperties`, déformation, carburant via adaptateur), **valide la position** (sol / eau / sous la map → repositionnement sûr), puis acquitte avec le jeton. Sans ack (timeout ou migration de propriétaire) → renvoi au nouveau propriétaire (max 3 essais).
 7. Bridge : `keys.onSpawn`, `fuel.onSpawn`.
 
@@ -164,7 +164,7 @@ Record = {
 
 ## 5. Events, callbacks, exports
 
-Préfixe : `qbx_persistence:`. Tous les points d'entrée client → serveur passent par un **wrapper** : rate limit (seau à jetons par joueur et par event) + validation + log en cas de rejet.
+Préfixe : `bluff-persist:`. Tous les points d'entrée client → serveur passent par un **wrapper** : rate limit (seau à jetons par joueur et par event) + validation + log en cas de rejet.
 
 | Sens | Nom | Type | Rôle / validation |
 |---|---|---|---|
@@ -234,7 +234,7 @@ Les adaptateurs sont chargés via `require` (ox_lib) selon `Config.Bridge.*` ; a
 ## 8. Sécurité (phase 6)
 - Assainissement des props : liste blanche des clés ox_lib, types attendus, bornes (mods −1..255, couleurs, santés −4000..1000, carburant 0..100), **taille JSON max** (16 Ko par défaut). Rejet + log sinon.
 - Détection d'incohérences : plaque ou modèle différent du record, déplacement impossible (téléportation) → log, pas d'écrasement.
-- Logs staff : `lib.logger` + webhook Discord optionnel lu depuis une **convar serveur** (`set qbx_persistence_webhook ...`), pour que l'URL ne soit jamais envoyée aux clients (la config partagée est envoyée aux clients).
+- Logs staff : `lib.logger` + webhook Discord optionnel lu depuis une **convar serveur** (`set bluff_persist_webhook ...`), pour que l'URL ne soit jamais envoyée aux clients (la config partagée est envoyée aux clients).
 
 ## 9. Performances visées
 - Serveur < 0,5 ms : streamer incrémental (joueurs immobiles ignorés), despawn limité aux entités live, pas de `json.encode` en boucle, flush groupé.
@@ -256,4 +256,4 @@ Les adaptateurs sont chargés via `require` (ox_lib) selon `Config.Bridge.*` ; a
 3. **Suppression externe** d'un véhicule persistant (`/dv`, script de nettoyage) : le faire réapparaître ou abandonner la persistance ? [réapparaître ; seul `/unpersist` ou le garage retirent la persistance]
 4. **Véhicule détruit / dans l'eau** : [fourrière] — alternatives : assurance (retour garage avec frais), épave conservée, suppression.
 5. **Abandon** : délai avant fourrière automatique ? [7 jours] ; frais de fourrière ? [500 $]
-6. **Ressource à la racine du dépôt** (le dossier devra s'appeler `qbx_persistence` sur le serveur) ? [oui]
+6. **Ressource à la racine du dépôt** (le dossier devra s'appeler `bluff-persist` sur le serveur) ? [oui]

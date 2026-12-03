@@ -6,7 +6,7 @@ Objectif : un serveur Qbox privé, **polyvalent**, pour tester n'importe quel sc
 - on peut repartir d'un état propre à tout moment (base de référence restaurable) ;
 - rien n'est partagé avec le serveur de production (base, clé, comptes).
 
-`qbx_persistence` n'est qu'un des scripts qui y seront testés.
+`bluff-persist` n'est qu'un des scripts qui y seront testés.
 
 ## Vue d'ensemble
 
@@ -79,7 +79,7 @@ Garde-la de côté : elle sera saisie dans txAdmin, jamais dans le dépôt ni da
    désactivée une fois que tu as une clé SSH sur ton téléphone (je te guide).
 2. **MariaDB** : installation, base `qbx_test` et utilisateur dédié avec mot de passe aléatoire
    (stocké uniquement sur le VPS, dans la config du serveur).
-3. **FXServer + txAdmin** : artifact Linux récent (≥ 10731, exigé par qbx_core et `qbx_persistence`),
+3. **FXServer + txAdmin** : artifact Linux récent (≥ 10731, exigé par qbx_core et `bluff-persist`),
    lancé dans tmux (ou service systemd), redémarrage automatique.
 4. **Qbox** : tu ouvres `http://IP:40120` sur ton téléphone, tu saisis le code PIN que je te donne,
    tu crées ton compte admin txAdmin et tu choisis la recette **Qbox** ; tu colles la clé Cfx.re dans
@@ -134,7 +134,7 @@ au panneau txAdmin.
 4. Je lis les logs serveur, je corrige dans le dépôt du script, je redéploie ; on reteste.
 5. Fin de campagne : bilan (bugs, resmon, points restants), script retiré ou gardé pour la suite.
 
-Exemple : pour `qbx_persistence`, la liste est `TESTS.md` (sections numérotées puis A, B, C) et les
+Exemple : pour `bluff-persist`, la liste est `TESTS.md` (sections numérotées puis A, B, C) et les
 points `À VÉRIFIER` de son README ; la mesure resmon réelle va dans son `docs/RESMON.md`.
 
 ## Coûts et entretien

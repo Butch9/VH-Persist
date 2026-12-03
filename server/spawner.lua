@@ -80,7 +80,7 @@ local function applyLoop(rec, entity, heavy)
             local token = math.random(1, 0x7FFFFFFF)
             local p = promise.new()
             rec.applyToken, rec.applyOwner, rec.applyPromise = token, owner, p
-            TriggerClientEvent('qbx_persistence:client:apply', owner, netId, token, heavy.props, heavy.deform, rec.flags)
+            TriggerClientEvent('bluff-persist:client:apply', owner, netId, token, heavy.props, heavy.deform, rec.flags)
             U.debug('apply %s -> joueur %s (essai %d)', rec.id, owner, attempt)
 
             -- attente de l'acquittement sans scruter (résolue par onApplied ou le délai)
@@ -152,6 +152,8 @@ function Spawner.spawn(rec)
     if rec.bucket ~= 0 then SetEntityRoutingBucket(entity, rec.bucket) end
     SetVehicleNumberPlateText(entity, rec.plate)
     SetVehicleDoorsLocked(entity, U.lockStatus(U.hasFlag(rec.flags, F.LOCKED)))
+    -- sinon qbx_vehiclekeys prend l'entité neuve pour un véhicule de PNJ et tire son verrou au sort
+    Bridge.keys.setLocked(entity, U.hasFlag(rec.flags, F.LOCKED))
     FreezeEntityPosition(entity, true) -- dégelé à l'acquittement (sauf flag FROZEN)
 
     local state = Entity(entity).state
