@@ -98,6 +98,9 @@ local function doRegister(entity, plate, opts)
     rec.activeSinceSnap = true
     Spawner.protect(entity)
     Entity(entity).state:set('persistentId', id, true)
+    -- Entité réelle, déjà dans son état : « prête », donc ré-adoptée telle quelle à un restart de la
+    -- ressource (sinon supprimée puis recréée, avec une déformation réappliquée approximativement).
+    Entity(entity).state:set('qbxp:ready', true, true)
     if U.hasFlag(flags, F.FROZEN) then FreezeEntityPosition(entity, true) end
     if U.hasFlag(flags, F.INVINCIBLE) then Entity(entity).state:set('qbxp:inv', true, true) end
 

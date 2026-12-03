@@ -274,7 +274,8 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - **Déformation approximative.** Il n'existe aucun natif pour lire ou écrire la déformation. On l'échantillonne sur une grille (90 points par défaut), puis on la ré-applique avec `SetVehicleDamage` en plusieurs passes. Le résultat est proche, mais ce n'est pas une copie exacte :
   - on ne peut imposer ni la direction ni la forme ;
   - le rendu dépend du modèle ;
-  - les réglages `damageMultiplier` et `radius` sont à ajuster en jeu.
+  - `SetVehicleDamage` n'enfonce la carrosserie que si le choc est donné **hors** de la carrosserie (point mesuré × `positionScale` = 2) avec un **grand rayon** (`radius` = 1000), et sur un véhicule **non gelé** (le script le dégèle localement le temps des passes). Mesuré en jeu : × 1 ou rayon 0,6 → 0 m ;
+  - `damageMultiplier` reste à ajuster en jeu selon les modèles.
 
   `SetVehicleDamage` peut aussi casser des éléments. On ré-applique ensuite l'usure enregistrée, mais une vitre cassée par la réapplication ne peut pas être réparée sans tout réparer. Pour éviter une dérive à chaque respawn, la déformation n'est re-mesurée qu'après de **nouveaux** dégâts.
 - **Pop-in.** Les véhicules apparaissent à `spawnRadius` (300 m) quand on approche normalement. Après une téléportation, une connexion ou la libération d'un plafond, les véhicules proches apparaissent immédiatement : c'est inévitable, mais les plus proches passent en premier.

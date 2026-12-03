@@ -71,11 +71,14 @@ return {
         threshold = 0.04,  -- déformation ignorée en dessous (m) : compression
         decimals = 2,      -- arrondi des valeurs stockées : compression
         -- Réapplication (client) : passes successives jusqu'à atteindre la cible
-        maxPasses = 6,
+        maxPasses = 10,
         passDelay = 50,         -- ms entre deux passes
         tolerance = 0.8,        -- une passe suffit si 80 % de la cible est atteinte
         damageMultiplier = 300.0, -- force de SetVehicleDamage par mètre de déformation manquante (À RÉGLER en jeu)
-        radius = 0.6,           -- rayon de SetVehicleDamage (À RÉGLER en jeu)
+        -- Mesuré en jeu (/pdiagdeform, Sultan) : seul « point × 2 » + grand rayon enfonce la carrosserie
+        -- (× 1 ou × 2 avec rayon 0.6 : 0 m). Le rayon de SetVehicleDamage n'est pas une distance en mètres.
+        positionScale = 2.0,    -- choc donné au point mesuré × N (hors de la carrosserie)
+        radius = 1000.0,        -- rayon de SetVehicleDamage
         maxChars = 4096,        -- taille max acceptée par le serveur
     },
 

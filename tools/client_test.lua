@@ -131,6 +131,9 @@ check('déformation : format compact', sampled == '5,7,3|5:0.31:0:0;40:0.12:0:0'
 check('déformation : acceptée par le validateur serveur', Security.sanitizeDeform(sampled) == sampled)
 
 local vr, er = newVehicle('DEFORM02')
+-- véhicule gelé par le serveur jusqu'à l'acquittement, choc pris en compte depuis l'extérieur
+er.frozen = true
+R.damageScale = config.Deformation.positionScale
 local damageBefore = #R.damageCalls
 local stored2 = U.canonicalJson({ p = { plate = 'DEFORM02', model = er.model, bodyHealth = 650.0, engineHealth = 900.0 } })
 R.serverSends('bluff-persist:client:apply', er.netId, 10, stored2, sampled, 0)
@@ -139,6 +142,7 @@ check('déformation : SetVehicleDamage appelé', #R.damageCalls > damageBefore)
 check('déformation : cible atteinte (≥ tolérance)', (er.deform[pts[5]] or 0) >= 0.31 * config.Deformation.tolerance
     and (er.deform[pts[40]] or 0) >= 0.12 * config.Deformation.tolerance, er.deform[pts[5]])
 check('déformation : passes bornées', #R.damageCalls - damageBefore <= 2 * config.Deformation.maxPasses)
+check('déformation : véhicule regelé après les passes', er.frozen == true)
 local last = R.setProps[#R.setProps].props
 check('déformation : santés ré-appliquées après', last.bodyHealth == 650.0 and last.engineHealth == 900.0)
 

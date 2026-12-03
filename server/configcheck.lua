@@ -151,7 +151,8 @@ local SCHEMA = {
         passDelay = int(0, 5000),
         tolerance = num(0.05, 1),
         damageMultiplier = num(0, 100000),
-        radius = num(0.01, 10),
+        positionScale = num(0.5, 5),
+        radius = num(0.01, 2000),
         maxChars = int(64, 65535),
     },
     Exclusions = {

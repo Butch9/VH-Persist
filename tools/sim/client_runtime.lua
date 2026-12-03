@@ -93,15 +93,21 @@ function GetVehicleDeformationAtPos(h, x, y, z)
     local d = e.deform and e.deform[('%.3f:%.3f:%.3f'):format(x, y, z)] or 0.0
     return vector3(d, 0.0, 0.0)
 end
+-- Réponse simulée du moteur physique : sans effet sur un véhicule gelé ; un choc donné au
+-- point × R.damageScale enfonce le point mesuré (choc depuis l'extérieur de la carrosserie).
+R.damageScale = 1.0
 function SetVehicleDamage(h, x, y, z, dmg, radius)
     R.damageCalls[#R.damageCalls + 1] = dmg
     local e = R.entities[h]
+    if e.frozen then return end
     e.deform = e.deform or {}
-    local k = ('%.3f:%.3f:%.3f'):format(x, y, z)
+    local s = R.damageScale
+    local k = ('%.3f:%.3f:%.3f'):format(x / s, y / s, z / s)
     e.deform[k] = (e.deform[k] or 0.0) + dmg / 400.0 -- réponse simulée du moteur physique
     e.body = (e.body or 1000.0) - 10.0
 end
 function GetVehicleHandlingFloat() return 0.7 end
+function IsEntityPositionFrozen(h) return R.entities[h] and R.entities[h].frozen == true or false end
 function SetEntityInvincible(h, v) R.entities[h].invincible = v end
 function SetVehicleCanBeVisiblyDamaged() end
 function AddStateBagChangeHandler(key, _, fn) R.stateHandlers[key] = fn end

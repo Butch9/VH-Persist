@@ -117,7 +117,10 @@ local function applyPasses(vehicle, data)
             local cur = #GetVehicleDeformationAtPos(vehicle, t.p.x, t.p.y, t.p.z)
             if cur < t.mag * cfg.tolerance then
                 remaining = remaining + 1
-                SetVehicleDamage(vehicle, t.p.x, t.p.y, t.p.z, (t.mag - cur) * force, cfg.radius, true)
+                -- Le choc est donné depuis l'extérieur de la carrosserie (point mesuré × positionScale) :
+                -- depuis l'intérieur, SetVehicleDamage n'enfonce rien.
+                local s = cfg.positionScale
+                SetVehicleDamage(vehicle, t.p.x * s, t.p.y * s, t.p.z * s, (t.mag - cur) * force, cfg.radius, true)
             end
         end
         U.debug('déformation passe %d : %d/%d points à compléter', pass, remaining, #targets)
@@ -139,7 +142,12 @@ function Deform.apply(vehicle, data)
         waited = waited + 100
     end
     busy = true
+    -- Véhicule gelé par le serveur jusqu'à l'acquittement : sans physique active, SetVehicleDamage
+    -- n'a aucun effet. Dégel local le temps des passes (collision déjà chargée), puis regel.
+    local frozen = IsEntityPositionFrozen(vehicle)
+    if frozen then FreezeEntityPosition(vehicle, false) end
     local ok, err = pcall(applyPasses, vehicle, data)
+    if frozen and DoesEntityExist(vehicle) then FreezeEntityPosition(vehicle, true) end
     busy = false
     if not ok then U.debug('déformation : %s', tostring(err)) end
 end
