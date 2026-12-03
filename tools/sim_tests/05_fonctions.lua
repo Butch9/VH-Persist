@@ -166,7 +166,22 @@ R.advance(10000)
 R.clientSends(1, 'bluff-persist:server:snapshot', de.netId, 'damage',
     { props = { plate = de.plate, model = de.model }, deform = '5,7,3|2:0.3:0:0' })
 R.advance(600)
-check('respawn : nouveaux dégâts pris en compte', Store.getHeavy(dr.id).deform == '5,7,3|2:0.3:0:0')
+check('respawn : nouveaux dégâts pris en compte', (Store.getHeavy(dr.id).deform or ''):find('2:0.3:0:0', 1, true) ~= nil,
+    Store.getHeavy(dr.id).deform)
+-- réapplication plus faible puis nouveau choc ailleurs : le point 2 garde 0.3, le point 9 s'ajoute
+R.advance(3000)
+R.clientSends(1, 'bluff-persist:server:snapshot', de.netId, 'damage',
+    { props = { plate = de.plate, model = de.model, color1 = 6 }, deform = '5,7,3|2:0.1:0:0;9:0:0.2:0' })
+R.advance(600)
+local merged = Store.getHeavy(dr.id).deform or ''
+check('déformation : une mesure plus faible ne réduit pas l\'enregistrée', merged:find('2:0.3:0:0', 1, true) ~= nil, merged)
+check('déformation : nouveaux points ajoutés', merged:find('9:0:0.2:0', 1, true) ~= nil, merged)
+-- carrosserie réparée (mesure « intacte ») : déformation effacée
+R.advance(3000)
+R.clientSends(1, 'bluff-persist:server:snapshot', de.netId, 'damage',
+    { props = { plate = de.plate, model = de.model, color1 = 7 }, deform = false })
+R.advance(600)
+check('déformation : effacée après réparation', Store.getHeavy(dr.id).deform == nil, Store.getHeavy(dr.id).deform)
 
 -- 23. Exclusions (shells / intérieurs)
 local Exclusions = require 'server.exclusions'
