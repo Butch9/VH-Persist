@@ -133,7 +133,9 @@ Hors jeu : validation/stockage/suppression de la déformation couverts par la si
 ### 5.2 Restauration
 - ▶ S'éloigner (> 350 m) puis revenir, ou redémarrer le serveur.
 - ✔ Le véhicule réapparaît **enfoncé au même endroit** (forme approximative, cf. limites).
-- ✔ F8 (debug) : `déformation passe N : X/Y points à compléter`, convergence en ≤ 6 passes.
+- ✔ F8 (debug) : `déformation passe N : X/Y points à compléter`, convergence en ≤ 10 passes.
+- ▶ Véhicule rendu persistant en jeu (sortie de garage / `/persist`), avant enfoncé, `restart bluff-persist` à côté
+  → ✔ console : `1 véhicule(s) ré-adopté(s), 0 entité(s) supprimée(s)` ; le véhicule ne disparaît pas, carrosserie intacte.
 - ✔ Santé moteur/carrosserie, vitres cassées, portes arrachées, pneus crevés : identiques à l'avant-respawn.
 - ✔ Aucun gel/saccade visible pendant la réapplication.
 
@@ -144,7 +146,7 @@ Hors jeu : validation/stockage/suppression de la déformation couverts par la si
 ### 5.4 Réglages à faire en jeu
 - ▶ Comparer avant/après sur 3 modèles (berline, SUV, moto).
 - Si la déformation restaurée est trop faible : augmenter `Deformation.damageMultiplier` ; trop forte ou « explosive » :
-  le baisser ou réduire `radius`. Noter les valeurs retenues.
+  le baisser. Ne pas réduire `radius` ni `positionScale` (en dessous, plus aucun effet). Noter les valeurs retenues.
 - ▶ Tester `grid = { x = 4, y = 5, z = 2 }` (rapide) et `{ x = 6, y = 9, z = 3 }` (précis) et comparer.
 
 ---

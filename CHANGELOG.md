@@ -4,6 +4,20 @@ Format : une section par version (voir `version` dans `fxmanifest.lua`).
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure = changement incompatible
 (config, base, exports), mineure = fonctionnalité, correctif = bug.
 
+## 3.1.1 — 2026-12-03
+
+### Corrigé
+- Carrosserie **réparée** visuellement après s'être éloigné puis revenu : la déformation enregistrée
+  était réappliquée sans aucun effet (0 m). Mesures en jeu (`/pdiagdeform`, Sultan) : `SetVehicleDamage`
+  n'enfonce rien au point mesuré (× 1) ni avec un rayon de 0,6 ; il faut un choc **hors de la
+  carrosserie** (point × 2) avec un **grand rayon** (1000) → 0,25 m au point visé.
+  Nouveaux défauts : `Deformation.positionScale = 2.0` (nouveau réglage), `radius = 1000.0`,
+  `maxPasses = 10`. Le véhicule, gelé par le serveur jusqu'à l'acquittement, est aussi dégelé
+  localement pendant les passes puis regelé.
+- Restart de la ressource : un véhicule rendu persistant en jeu (sortie de garage, `/persist`) n'avait
+  pas la statebag `qbxp:ready` ; il était supprimé puis recréé au lieu d'être ré-adopté, avec une
+  déformation réappliquée. `Persist.register` la pose désormais.
+
 ## 3.1.0 — 2026-12-03
 
 ### Modifié
