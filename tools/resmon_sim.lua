@@ -81,7 +81,7 @@ local function serverSetup(opts)
                 id = id, vehicle_id = id % 2 == 0 and id or nil, citizenid = id % 2 == 0 and ('CIT' .. id) or nil,
                 plate = ('P%07d'):format(id), model = 'sultan', model_hash = GetHashKey('sultan'), vtype = 'automobile',
                 x = px + (v % 20) * 6.0, y = py + (v // 20) * 8.0, z = 30.0, heading = 0.0,
-                chunk_x = math.floor((px + (v % 20) * 6.0) / 250.0), chunk_y = math.floor((py + (v // 20) * 8.0) / 250.0),
+                chunk_x = math.floor((px + (v % 20) * 6.0) / config.Chunks.size), chunk_y = math.floor((py + (v // 20) * 8.0) / config.Chunks.size),
                 bucket = 0, flags = id % 2 == 0 and 0 or 16, props_hash = 777, last_interaction = os.time(),
             }
         end

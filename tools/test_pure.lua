@@ -5,6 +5,9 @@ IsDuplicityVersion = function() return true end -- luacheck: ignore 121
 
 local config = require 'config.server'
 config.Cache.heavyMax = 3
+-- Les tests de chunks ci-dessous supposent des chunks de 250 m : fixés ici pour ne pas
+-- dépendre de la valeur par défaut de config/shared.lua (lue par shared.utils au chargement)
+config.Chunks.size = 250.0
 
 local U = require 'shared.utils'
 local Store = require 'server.store'

@@ -45,9 +45,9 @@ Notation : **▶** action/commande · **✔** résultat attendu.
 - ✔ Il réapparaît à sa place après quelques secondes.
 
 ### 2.7 Spawn / despawn simple
-- ▶ S'éloigner à plus de 200 m d'un véhicule persistant.
+- ▶ S'éloigner à plus de `despawnRadius` (350 m par défaut) d'un véhicule persistant.
 - ✔ L'entité disparaît (vérifier avec un autre joueur ou un outil d'entités), la position est sauvegardée.
-- ▶ Revenir à moins de 150 m → ✔ il réapparaît avec ses props.
+- ▶ Revenir à moins de `spawnRadius` (300 m) → ✔ il réapparaît avec ses props.
 
 ---
 
@@ -65,9 +65,9 @@ hystérésis, anti-dupe) — 24 tests doivent passer.
 - ▶ Ouvrir la console serveur avec `Debug = true` → ✔ pas de message d'échec `apply … échec`.
 
 ### 3.2 Hystérésis et despawn
-- ▶ S'éloigner lentement : à ~170 m (entre 150 et 200 m) les véhicules restent.
-- ✔ Au-delà de 200 m ils disparaissent ; en revenant sous 150 m ils réapparaissent. Pas de clignotement à la frontière.
-- ▶ Faire des allers-retours rapides en voiture à la limite des 150–200 m → ✔ pas de spawn/despawn en boucle.
+- ▶ S'éloigner lentement : à ~320 m (entre `spawnRadius` 300 et `despawnRadius` 350 m) les véhicules restent.
+- ✔ Au-delà de 350 m ils disparaissent ; en revenant sous 300 m ils réapparaissent. Pas de clignotement à la frontière.
+- ▶ Faire des allers-retours rapides en voiture à la limite des 300–350 m → ✔ pas de spawn/despawn en boucle.
 
 ### 3.3 Plusieurs joueurs / plafond global
 - ▶ 2 à 3 joueurs dans des zones denses différentes (`/ploadtest 300` à chaque endroit).
@@ -79,7 +79,7 @@ hystérésis, anti-dupe) — 24 tests doivent passer.
 - ✔ Les véhicules n'apparaissent que pour les joueurs du même bucket.
 
 ### 3.5 Anti-doublon
-- ▶ Laisser un véhicule perso persistant, s'éloigner (> 200 m, il passe « en données »).
+- ▶ Laisser un véhicule perso persistant, s'éloigner (> 350 m, il passe « en données »).
 - ▶ Le sortir à nouveau d'un garage/fourrière si qbx_garages le permet.
 - ✔ Console : `anti-dupe … persistance transférée` ; en revenant à l'ancien emplacement, **pas** de second exemplaire.
 - ▶ Avec un mod menu de test : véhicule d'un autre modèle avec la même plaque → ✔ log `incoherence … refusé`.
@@ -131,7 +131,7 @@ Hors jeu : validation/stockage/suppression de la déformation couverts par la si
 - ▶ Véhicule neuf (jamais touché) → ✔ **aucune** ligne de déformation.
 
 ### 5.2 Restauration
-- ▶ S'éloigner (> 200 m) puis revenir, ou redémarrer le serveur.
+- ▶ S'éloigner (> 350 m) puis revenir, ou redémarrer le serveur.
 - ✔ Le véhicule réapparaît **enfoncé au même endroit** (forme approximative, cf. limites).
 - ✔ F8 (debug) : `déformation passe N : X/Y points à compléter`, convergence en ≤ 6 passes.
 - ✔ Santé moteur/carrosserie, vitres cassées, portes arrachées, pneus crevés : identiques à l'avant-respawn.
@@ -341,7 +341,7 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 
 ### R.5 Évaluation incrémentale (joueurs en mouvement)
 - ▶ Rouler (> 25 m/s) à travers une zone `/ploadtest 400` puis dans une zone vide.
-- ✔ Les véhicules apparaissent toujours avant d'être à portée de vue (≈ 110–150 m), les plus proches d'abord.
+- ✔ Les véhicules apparaissent toujours avant d'être à portée de vue (≈ 250–300 m), les plus proches d'abord.
 - ✔ `/pprofile` : « spawn » (moyenne par tick) nettement inférieur à « véhicules en jeu » hors zone dense.
 - ✔ Dans la zone de 400 : jamais plus de `maxPerPlayer` (80) véhicules autour de soi.
 

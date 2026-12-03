@@ -11,6 +11,11 @@ local R = require 'tools.sim.runtime'
 local config = require 'config.server'
 config.Debug = false
 config.Logs.console = false
+-- Géométrie des scénarios (distances de despawn, chunks voisins…) écrite pour ces valeurs :
+-- fixées ici pour ne pas dépendre des valeurs par défaut de la config.
+config.Streaming.spawnRadius = 150.0
+config.Streaming.despawnRadius = 200.0
+config.Chunks.size = 250.0
 config.Streaming.maxPerPlayer = 80
 config.Streaming.maxSpawned = 350
 -- file des snapshots modifiés accélérée pour des tests rapides (cadence réelle testée au §24)

@@ -19,7 +19,23 @@ Constatés au premier test en jeu sur le serveur de test.
   `entityCreated` peut arriver pour une entité déjà supprimée (fréquent à la connexion d'un joueur).
   Contrôle `DoesEntityExist` ajouté avant `GetEntityType`.
 
+### Modifié
+- Rayons par défaut : apparition `Streaming.spawnRadius` 150 → **300 m**, disparition `despawnRadius`
+  200 → **350 m**, `Chunks.size` 250 → **350 m** (doit rester ≥ `despawnRadius`). À 150 m, les véhicules
+  garés apparaissaient visiblement en approchant (GTA affiche les véhicules bien plus loin) ; validé
+  en jeu sur le serveur de test. Plus d'entités en jeu autour de chaque joueur, toujours bornées par
+  `maxPerPlayer` (80) et `maxSpawned` (350).
+  Mise à jour d'un serveur existant : au premier démarrage, le chunk de chaque véhicule est recalculé
+  et réécrit une fois en base (déjà géré par `server/main.lua`) ; pic ponctuel attendu (≈ 8 ms simulés
+  pour 5 000 véhicules), puis aucun surcoût.
+
 ### Tests
+- `tools/test_pure.lua` et `tools/sim_test.lua` : rayons et taille de chunk pour lesquels les scénarios sont
+  écrits fixés dans les tests (ils dépendaient des valeurs par défaut de la config).
+- `tools/resmon_sim.lua` : chunk des véhicules générés calculé avec `Chunks.size` (250 codé en dur : avec
+  une autre taille, la mesure comptait la réécriture ponctuelle des chunks comme un coût permanent).
+  Nouveaux rayons vs anciens, même machine : repos et action équivalents ; « stress » (64 joueurs en
+  mouvement) ≈ 800 natifs/s au lieu de ≈ 1 120 (chunks plus grands, moins de changements de chunk).
 - `tools/sim_tests/09_correctifs_2_2_2.lua` (10 tests) : `entityCreated` sur une entité disparue avec un
   `GetEntityType` strict comme le vrai natif (le natif simulé renvoyait 0 et masquait le bug) ;
   `vehicleid` posé au respawn et à la ré-adoption d'un véhicule possédé, absent pour un véhicule staff.

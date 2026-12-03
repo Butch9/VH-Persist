@@ -35,7 +35,7 @@ Un véhicule persistant n'existe comme **entité** que près d'un joueur. Le res
 - État complet : position + cap + routing bucket, `lib.getVehicleProperties` (mods, couleurs, néons, extras, livery, vitres teintées, plaque…), santés moteur/carrosserie/réservoir, portes/vitres/pneus, **déformation**, carburant (ox_fuel), verrouillage, moteur, kilométrage (adaptateur).
 
 **Performance**
-- Grille de chunks (250 m par défaut). Au démarrage, seules les métadonnées légères sont chargées. Les props sont chargées à la demande, avec un cache LRU.
+- Grille de chunks (350 m par défaut). Au démarrage, seules les métadonnées légères sont chargées. Les props sont chargées à la demande, avec un cache LRU.
 - Spawn serveur, envoi des props **au seul propriétaire réseau**. Une file à priorité (plus proches d'abord) limite le nombre de spawns par passage. Plafond global et plafond par joueur. Hystérésis entre le rayon de spawn et le rayon de despawn.
 - Sauvegarde write-behind : bits « sales », delta par hash, flush par lots en transaction.
 
@@ -275,7 +275,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
   - les réglages `damageMultiplier` et `radius` sont à ajuster en jeu.
 
   `SetVehicleDamage` peut aussi casser des éléments. On ré-applique ensuite l'usure enregistrée, mais une vitre cassée par la réapplication ne peut pas être réparée sans tout réparer. Pour éviter une dérive à chaque respawn, la déformation n'est re-mesurée qu'après de **nouveaux** dégâts.
-- **Pop-in.** Les véhicules apparaissent à `spawnRadius` (150 m) quand on approche normalement. Après une téléportation, une connexion ou la libération d'un plafond, les véhicules proches apparaissent immédiatement : c'est inévitable, mais les plus proches passent en premier.
+- **Pop-in.** Les véhicules apparaissent à `spawnRadius` (300 m) quand on approche normalement. Après une téléportation, une connexion ou la libération d'un plafond, les véhicules proches apparaissent immédiatement : c'est inévitable, mais les plus proches passent en premier.
 - **Plafonds.** Une fois `maxSpawned` atteint, un véhicule plus proche n'en remplace pas un plus éloigné déjà en jeu : il attend une place libre.
 - **Invincibilité.** Elle est appliquée localement par chaque client via la statebag `qbxp:inv`. Comportement à confirmer lors d'une migration de propriétaire réseau.
 - **Eau.** L'immersion est rapportée par le client (le serveur ne peut pas la mesurer). Un client malveillant propriétaire du véhicule pourrait déclencher la politique « eau » sur ce véhicule. « Détruit », en revanche, est confirmé par l'état serveur.
