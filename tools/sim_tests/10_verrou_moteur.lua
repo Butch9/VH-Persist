@@ -4,6 +4,8 @@
       qbx_vehiclekeys le prend pour un véhicule de PNJ et tire son verrou au sort)
     - verrou lu dans le statebag de qbx_vehiclekeys (source de vérité), pas seulement le natif
     - moteur laissé allumé sans conducteur : enregistré au despawn par éloignement
+    - véhicule rendu persistant (/persist, sortie de garage) : ré-adopté tel quel au restart de la
+      ressource (statebag qbxp:ready), pas supprimé puis recréé
     luacheck: ignore 211 212 213 311 411 412 421 431 432
 ]]
 local ctx = ...
@@ -54,3 +56,24 @@ if rec then
 end
 R.movePlayer(1, -9000.0, -9000.0)
 R.advance(40000)
+
+-- Véhicule rendu persistant en jeu, puis restart de la ressource : ré-adopté, pas recréé
+do
+    local Persist = require 'server.persist'
+    local Spawner = require 'server.spawner'
+    local ent = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 8000.0, 8000.0, 30.0, 0.0)
+    SetVehicleNumberPlateText(ent, 'READY001')
+    local ok, id
+    CreateThread(function() ok, id = Persist.register(ent, { owned = false, trusted = true }) end)
+    R.advance(1000)
+    check('register : véhicule persistant', ok == true and id ~= nil, tostring(id))
+    check('register : statebag qbxp:ready posée', R.entities[ent] and R.entities[ent].state['qbxp:ready'] == true)
+    local prec = id and Store.get(id)
+    if prec then
+        -- restart : la ressource oublie l'entité, qui reste en jeu
+        Store.clearLive(prec)
+        Spawner.adoptExisting()
+        check('restart : véhicule ré-adopté (pas supprimé)', R.entities[ent] ~= nil and prec.entity == ent, prec.spawnState)
+        require('server.persist').unregister(id, 'test', { deleteEntity = true })
+    end
+end
