@@ -90,9 +90,33 @@ R.clientSends(1, 'bluff-persist:server:snapshot', we.netId, 'damage', { props = 
 R.advance(config.Policies.delay * 1000 + 2000)
 local notifAfter = 0
 for _, ev in ipairs(R.clientEvents) do if ev.name == 'ox_lib:notify' then notifAfter = notifAfter + 1 end end
-check('détruit : fourrière après le délai', Store.get(wreck.id) == nil)
-check('détruit : entité supprimée', R.entities[wreck.entity or -1] == nil)
-check('détruit : propriétaire notifié', notifAfter > notifBefore)
+-- défaut 'keep' : l'épave reste telle quelle (ni fourrière ni réparation)
+check('détruit (keep) : véhicule conservé', Store.get(wreck.id) ~= nil and DoesEntityExist(wreck.entity))
+check('détruit (keep) : marqué détruit', (wreck.flags & Store.F.DESTROYED) ~= 0, wreck.flags)
+check('détruit (keep) : aucune notification', notifAfter == notifBefore)
+check('détruit (keep) : moteur laissé à son état d\'épave', we.engine == -4000.0, we.engine)
+-- réparé (mécano / /fix) : plus marqué détruit
+we.engine = 1000.0
+R.advance(3000)
+R.clientSends(1, 'bluff-persist:server:snapshot', we.netId, 'damage',
+    { props = { plate = we.plate, model = we.model, color1 = 4 }, extra = { destroyed = false } })
+R.advance(600)
+check('détruit (keep) : marque retirée après réparation', (wreck.flags & Store.F.DESTROYED) == 0, wreck.flags)
+
+-- politique « fourrière » (réglable) : toujours fonctionnelle
+local destroyedDefault = config.Policies.destroyed
+config.Policies.destroyed = 'impound'
+we.engine = -4000.0
+R.advance(3000)
+R.clientSends(1, 'bluff-persist:server:snapshot', we.netId, 'damage',
+    { props = { plate = we.plate, model = we.model, color1 = 5 }, extra = { destroyed = true } })
+R.advance(config.Policies.delay * 1000 + 2000)
+notifAfter = 0
+for _, ev in ipairs(R.clientEvents) do if ev.name == 'ox_lib:notify' then notifAfter = notifAfter + 1 end end
+check('détruit (impound) : fourrière après le délai', Store.get(wreck.id) == nil)
+check('détruit (impound) : entité supprimée', R.entities[wreck.entity or -1] == nil)
+check('détruit (impound) : propriétaire notifié', notifAfter > notifBefore)
+config.Policies.destroyed = destroyedDefault
 
 -- 21. Abandon
 local Policies = require 'server.policies'

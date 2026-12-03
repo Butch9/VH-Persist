@@ -91,6 +91,12 @@ local function evaluate(rec, entity, extra)
     -- un client modifié ne peut pas faire partir le véhicule d'un autre joueur en fourrière.
     local destroyed = extra.destroyed == true and serverSaysDestroyed(entity)
     local submerged = reportedSubmerged(rec) and serverSaysInWater(entity)
+    -- épave réparée depuis (mécano, /fix) : elle n'est plus marquée détruite
+    if not destroyed and extra.destroyed ~= true and U.hasFlag(rec.flags, F.DESTROYED)
+        and not serverSaysDestroyed(entity) then
+        rec.flags = rec.flags & ~F.DESTROYED
+        Saver.markDirty(rec, D.META)
+    end
     if not destroyed and not submerged then return end
 
     local action = destroyed and cfg.destroyed or cfg.water

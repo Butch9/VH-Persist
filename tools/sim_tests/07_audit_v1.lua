@@ -35,6 +35,9 @@ local function liveNear(exclude)
 end
 
 -- S1 : « dans l'eau » rapporté par le client mais véhicule à terre → aucune fourrière
+-- (politique « fourrière » forcée le temps du test : le défaut est 'keep')
+local waterDefault = config.Policies.water
+config.Policies.water = 'impound'
 local dry = liveNear({})
 local dv = R.entities[dry.entity]
 R.movePlayer(1, dry.x + 2.0, dry.y)
@@ -57,6 +60,7 @@ R.clientSends(1, 'bluff-persist:server:snapshot', dv.netId, 'damage',
     { props = { plate = dv.plate, model = dv.model, color1 = 8 }, extra = { submerged = 1.0 } })
 R.advance(config.Policies.delay * 1000 + 3000)
 check('eau : immersion confirmée par la position serveur → fourrière', Store.get(dry.id) == nil)
+config.Policies.water = waterDefault
 R.clientHandlers['bluff-persist:client:requestSnapshot'] = realReq
 -- zones d'eau (lacs) : position dans la zone déclarée
 local lake = CreateVehicleServerSetter(GetHashKey('sultan'), 'automobile', 7000.0, 7000.0, 29.0, 0.0)

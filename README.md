@@ -303,7 +303,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Locales | JSON dans `locales/`, chargeur interne | `Config.Locale = 'fr'` impose le français indépendamment de la convar globale `ox:locale` |
 | Auto-persistance | Quand le conducteur descend d'un véhicule possédé « sorti » | aucune modification de qbx_garages |
 | Suppression externe (`/dv`…) | Réapparition (`Policies.externalDelete = 'respawn'`) | seuls `/unpersist`, le garage ou la fourrière retirent la persistance |
-| Détruit / eau | Fourrière (500 $) après 30 s, seulement si le serveur confirme (santé moteur, position dans l'eau) | validé en phase 1 ; confirmation serveur ajoutée en 2.0.0 (audit) |
+| Détruit / eau | **Conservé tel quel** (`'keep'`) : l'épave ou le véhicule coulé reste en place avec tous ses dégâts, marqué « détruit » jusqu'à réparation. Fourrière / assurance possibles par config, après 30 s et seulement si le serveur confirme (santé moteur, position dans l'eau) | `'keep'` par défaut depuis 3.1.0 (une sortie de fourrière ressort le véhicule dans son état du dernier rangement, donc « réparé ») |
 | Abandon | 7 jours, fourrière ; véhicules staff exclus | validé en phase 1 |
 | Véhicules staff + fourrière | Suppression de la persistance | pas de ligne `player_vehicles` |
 | `last_interaction` | Mis à jour quand le conducteur descend ou coupe le moteur | « interaction » = usage réel |

@@ -5,7 +5,7 @@ use_experimental_fxv2_oal 'yes'
 
 name 'bluff-persist'
 description 'Persistance des véhicules (joueurs + staff) avec streaming par chunks'
-version '3.0.0'
+version '3.1.0'
 
 -- ox_lib fournit `lib`, `cache` et un `require` qui charge les modules de la ressource.
 shared_scripts {

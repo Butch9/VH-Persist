@@ -34,7 +34,7 @@ if rec then
     -- Le joueur déverrouille (qbx_vehiclekeys : statebag seul) et laisse tourner le moteur
     e.state.doorslockstate = 1
     e.lock = 2 -- natif serveur pas encore à jour : le statebag doit l'emporter
-    e.engine = true
+    e.running = true
     local id = rec.id
 
     R.movePlayer(1, -9000.0, -9000.0) -- éloignement : despawn

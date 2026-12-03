@@ -4,6 +4,22 @@ Format : une section par version (voir `version` dans `fxmanifest.lua`).
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure = changement incompatible
 (config, base, exports), mineure = fonctionnalité, correctif = bug.
 
+## 3.1.0 — 2026-12-03
+
+### Modifié
+- L'état d'un véhicule est conservé dans son intégralité, dégâts compris : `Policies.destroyed` et
+  `Policies.water` passent de `'impound'` à **`'keep'`** par défaut. Une épave ou un véhicule coulé
+  reste en place (et réapparaît tel quel après un despawn ou un restart) au lieu de partir en
+  fourrière, d'où il ressortait dans son état du dernier rangement, donc « réparé ».
+  `'impound'` / `'insurance'` / `'delete'` restent disponibles par config.
+  Inchangé : l'abandon (`abandonDays = 7`, `abandonAction = 'impound'`).
+
+### Corrigé
+- Une épave réparée (mécano, `/fix`) restait marquée « détruit » (`/mesvehicules`, `/padmin`) :
+  la marque est retirée au premier snapshot où ni le client ni le serveur ne la voient détruite.
+- Simulation : `GetIsVehicleEngineRunning` lisait le champ de santé moteur de l'entité simulée
+  (champ dédié `running`).
+
 ## 3.0.0 — 2026-12-03
 
 Version majeure : la ressource est renommée (changement incompatible pour les ressources qui
