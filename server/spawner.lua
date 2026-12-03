@@ -159,6 +159,8 @@ function Spawner.spawn(rec)
     local state = Entity(entity).state
     state:set('persistentId', rec.id, true)
     if U.hasFlag(rec.flags, F.INVINCIBLE) then state:set('qbxp:inv', true, true) end
+    -- gel voulu par le staff : connu des clients (sinon ils dégèlent le véhicule après l'application)
+    if U.hasFlag(rec.flags, F.FROZEN) then state:set('qbxp:frozen', true, true) end
     -- Véhicule possédé : même statebag serveur NON répliquée que qbx_garages
     -- (server/spawn-vehicle.lua). qbx_vehiclekeys en déduit le propriétaire (statebag
     -- `owner`) : il retrouve ses clés après un respawn, même s'il se connecte plus tard.
@@ -228,6 +230,7 @@ function Spawner.adoptExisting()
                 end
                 -- gelée pendant l'application au précédent démarrage : dégelée sauf flag staff
                 FreezeEntityPosition(entity, U.hasFlag(rec.flags, Store.F.FROZEN))
+                Entity(entity).state:set('qbxp:frozen', U.hasFlag(rec.flags, Store.F.FROZEN) or nil, true)
                 adopted = adopted + 1
             elseif rec and not applied then
                 -- props jamais appliquées (redémarrage pendant le spawn) : l'entité est « nue ».

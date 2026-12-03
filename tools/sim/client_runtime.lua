@@ -85,6 +85,7 @@ function SetVehicleFuelLevel(h, v) R.entities[h].fuel = v end
 function GetVehicleFuelLevel(h) return R.entities[h].fuel or 50.0 end
 function GetIsVehicleEngineRunning(h) return R.entities[h].engineOn == true end
 function SetVehicleEngineOn(h, on) R.entities[h].engineOn = on end
+function SetVehicleKeepEngineOnWhenAbandoned(h, v) R.entities[h].keepEngine = v end
 function IsEntityDead() return false end
 function GetEntitySubmergedLevel(h) return R.entities[h].submerged or 0.0 end
 function GetModelDimensions() return vector3(-1.0, -2.5, -0.5), vector3(1.0, 2.5, 1.0) end

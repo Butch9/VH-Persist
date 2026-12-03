@@ -143,11 +143,14 @@ function Deform.apply(vehicle, data)
     end
     busy = true
     -- Véhicule gelé par le serveur jusqu'à l'acquittement : sans physique active, SetVehicleDamage
-    -- n'a aucun effet. Dégel local le temps des passes (collision déjà chargée), puis regel.
+    -- n'a aucun effet. Dégel local le temps des passes (collision déjà chargée) ; il n'est regelé
+    -- que s'il est gelé par le staff (statebag qbxp:frozen), sinon il resterait figé.
     local frozen = IsEntityPositionFrozen(vehicle)
     if frozen then FreezeEntityPosition(vehicle, false) end
     local ok, err = pcall(applyPasses, vehicle, data)
-    if frozen and DoesEntityExist(vehicle) then FreezeEntityPosition(vehicle, true) end
+    if frozen and DoesEntityExist(vehicle) and Entity(vehicle).state['qbxp:frozen'] then
+        FreezeEntityPosition(vehicle, true)
+    end
     busy = false
     if not ok then U.debug('déformation : %s', tostring(err)) end
 end

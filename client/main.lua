@@ -38,6 +38,12 @@ end
 lib.onCache('seat', function(seat)
     if seat == -1 and cache.vehicle and driving ~= cache.vehicle then
         driving = cache.vehicle
+        -- filet de sécurité : véhicule persistant resté gelé (acquittement perdu, migration) alors
+        -- que le staff ne l'a pas gelé → dégelé dès qu'on prend le volant
+        if Snapshot.isPersistent(driving) and IsEntityPositionFrozen(driving)
+            and not Entity(driving).state['qbxp:frozen'] then
+            FreezeEntityPosition(driving, false)
+        end
         watchEngine(driving)
     end
 end)

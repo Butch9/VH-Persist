@@ -142,9 +142,37 @@ check('déformation : SetVehicleDamage appelé', #R.damageCalls > damageBefore)
 check('déformation : cible atteinte (≥ tolérance)', (er.deform[pts[5]] or 0) >= 0.31 * config.Deformation.tolerance
     and (er.deform[pts[40]] or 0) >= 0.12 * config.Deformation.tolerance, er.deform[pts[5]])
 check('déformation : passes bornées', #R.damageCalls - damageBefore <= 2 * config.Deformation.maxPasses)
-check('déformation : véhicule regelé après les passes', er.frozen == true)
+check('déformation : véhicule dégelé après application (pas de gel staff)', er.frozen == false)
 local last = R.setProps[#R.setProps].props
 check('déformation : santés ré-appliquées après', last.bodyHealth == 650.0 and last.engineHealth == 900.0)
+
+-- moteur restauré après dégel, maintenu allumé ; gel staff conservé
+do
+    local vm, em = newVehicle('ENGINE01')
+    em.frozen = true
+    R.serverSends('bluff-persist:client:apply', em.netId, 20,
+        U.canonicalJson({ p = { plate = 'ENGINE01', model = em.model } }), nil, U.FLAGS.ENGINE)
+    R.advance(300)
+    check('moteur : rallumé au respawn (flag ENGINE)', em.engineOn == true)
+    check('moteur : maintenu allumé sans conducteur', em.keepEngine == true)
+    check('gel : véhicule dégelé après application', em.frozen == false)
+    em.engineOn = false -- coupé par le jeu juste après l'apparition
+    R.advance(600)
+    check('moteur : rallumé s\'il est coupé juste après', em.engineOn == true)
+    em.engineOn = false
+    em.driver = 1 -- un conducteur prend le volant : il décide
+    R.advance(1000)
+    check('moteur : plus touché une fois un conducteur au volant', em.engineOn == false)
+    em.driver = nil
+
+    local vf, ef = newVehicle('FROZEN01')
+    ef.frozen = true
+    ef.state['qbxp:frozen'] = true
+    R.serverSends('bluff-persist:client:apply', ef.netId, 21,
+        U.canonicalJson({ p = { plate = 'FROZEN01', model = ef.model } }), sampled, 0)
+    R.advance(2000)
+    check('gel staff : véhicule toujours gelé après application', ef.frozen == true)
+end
 
 -------------------------------------------------------------------------------
 -- 4. Snapshots : sortie, moteur coupé, dégâts, demande serveur

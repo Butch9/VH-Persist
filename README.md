@@ -179,7 +179,7 @@ local persistent = exports['bluff-persist']:IsPersistent(vehicle) -- lit la stat
 ```
 
 ### Statebags d'entité (lecture seule pour les autres ressources)
-`persistentId` (int), `qbxp:ready` (props appliquées), `qbxp:inv` (invincible).
+`persistentId` (int), `qbxp:ready` (props appliquées), `qbxp:inv` (invincible), `qbxp:frozen` (gelé par le staff).
 
 ---
 
@@ -299,7 +299,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Propriété / état garage | Lus dans `player_vehicles` (source Qbox) | une seule vérité pour out/garaged/impounded |
 | Accès `player_vehicles` | SQL paramétré, noms de table/colonnes en config | signatures des exports qbx_vehicles variables selon les versions |
 | Application des props | Event ciblé au **seul propriétaire réseau** + ack à jeton | même mécanisme que Qbox (le propriétaire applique), sans diffuser de grosses données à tous via statebag |
-| Statebags | `persistentId`, `qbxp:ready`, `qbxp:inv` | minimales |
+| Statebags | `persistentId`, `qbxp:ready`, `qbxp:inv`, `qbxp:frozen` | minimales |
 | Gel au spawn | Gel jusqu'à l'ack | évite la chute sous la map si la collision n'est pas chargée |
 | Delta | JSON canonique (clés triées) + `GetHashKey` | `json.encode` ne garantit pas l'ordre des clés |
 | Requêtes | Paramétrées (`?`) via oxmysql ; flush en `MySQL.transaction` | pas d'injection, atomicité des lots |

@@ -27,6 +27,22 @@ local function waitEntity(netId, timeout)
     return nil
 end
 
+--- Rallume le moteur d'un véhicule sans conducteur, et le maintient allumé : GTA peut le couper
+--- juste après l'apparition (entité encore gelée, réglages appliqués ensuite). Quelques essais
+--- espacés, arrêtés dès qu'un conducteur est au volant (c'est alors lui qui décide).
+function Apply.restoreEngine(vehicle)
+    SetVehicleKeepEngineOnWhenAbandoned(vehicle, true)
+    SetVehicleEngineOn(vehicle, true, true, false)
+    CreateThread(function()
+        for _ = 1, 10 do
+            Wait(500)
+            if not DoesEntityExist(vehicle) or NetworkGetEntityOwner(vehicle) ~= cache.playerId then return end
+            if GetPedInVehicleSeat(vehicle, -1) ~= 0 then return end
+            if not GetIsVehicleEngineRunning(vehicle) then SetVehicleEngineOn(vehicle, true, true, false) end
+        end
+    end)
+end
+
 --- Attend que la collision du sol soit chargée autour du véhicule
 --- (sinon il tomberait sous la map une fois dégelé).
 local function waitCollision(vehicle)
@@ -111,12 +127,15 @@ RegisterNetEvent('bluff-persist:client:apply', function(netId, token, propsJson,
         end
     end
 
-    if config.Save.restoreEngineState and type(flags) == 'number' and U.hasFlag(flags, U.FLAGS.ENGINE) then
-        SetVehicleEngineOn(vehicle, true, true, false)
-    end
-
     if not DoesEntityExist(vehicle) or NetworkGetEntityOwner(vehicle) ~= cache.playerId then return end
     local correction = Apply.validatePosition(vehicle)
+
+    -- Dégel local dès la position validée (le serveur dégèle aussi à l'acquittement) : un véhicule
+    -- resté gelé ne roule plus et son moteur ne démarre pas. Sauf gel voulu par le staff.
+    if not Entity(vehicle).state['qbxp:frozen'] then FreezeEntityPosition(vehicle, false) end
+    if config.Save.restoreEngineState and type(flags) == 'number' and U.hasFlag(flags, U.FLAGS.ENGINE) then
+        Apply.restoreEngine(vehicle)
+    end
     if Apply.suppressDamage[vehicle] then
         Apply.suppressDamage[vehicle] = GetGameTimer() + 3000
         -- nettoyage même si aucun dégât n'arrive ensuite (pas de fuite)

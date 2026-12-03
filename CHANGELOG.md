@@ -4,6 +4,17 @@ Format : une section par version (voir `version` dans `fxmanifest.lua`).
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure = changement incompatible
 (config, base, exports), mineure = fonctionnalité, correctif = bug.
 
+## 3.1.2 — 2026-12-03
+
+### Corrigé
+- Moteur laissé allumé retrouvé **éteint** au retour (l'état était bien enregistré) : il était rallumé
+  alors que le véhicule était encore gelé, et pas maintenu. Il est maintenant rallumé après le dégel,
+  avec `SetVehicleKeepEngineOnWhenAbandoned`, puis revérifié pendant 5 s tant que personne n'est au volant.
+- Véhicule parfois **figé** au retour : la réapplication de la déformation le regelait localement, et
+  seul l'acquittement serveur le dégelait. Le client le dégèle désormais lui-même dès sa position
+  validée, et le dégèle aussi quand on prend le volant (acquittement perdu, migration). Le gel voulu par
+  le staff est conservé : il est publié aux clients par la nouvelle statebag `qbxp:frozen`.
+
 ## 3.1.1 — 2026-12-03
 
 ### Corrigé
