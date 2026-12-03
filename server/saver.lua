@@ -328,7 +328,9 @@ function Saver.readServerState(rec, entity)
     -- Moteur laissé allumé sans conducteur : aucun snapshot client ne le signale (la
     -- surveillance « moteur coupé » ne tourne qu'en conduisant). Lu ici, il est enregistré
     -- aussi au despawn par éloignement.
-    flags = U.setFlag(flags, F.ENGINE, GetIsVehicleEngineRunning(entity) == true)
+    -- côté serveur, le natif renvoie 1 / false (pas true) : tester la valeur, pas « == true »
+    local running = GetIsVehicleEngineRunning(entity)
+    flags = U.setFlag(flags, F.ENGINE, running == true or running == 1)
     local flagsChanged = flags ~= rec.flags
     rec.flags = flags
     return moved, flagsChanged

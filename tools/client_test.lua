@@ -146,6 +146,25 @@ check('déformation : véhicule dégelé après application (pas de gel staff)',
 local last = R.setProps[#R.setProps].props
 check('déformation : santés ré-appliquées après', last.bodyHealth == 650.0 and last.engineHealth == 900.0)
 
+-- choc à grand rayon : il enfonce aussi les autres points (comme en jeu) → peu de chocs, pas un par point
+do
+    local vw, ew = newVehicle('DEFORM03')
+    local origDmg = SetVehicleDamage
+    local hits = 0
+    SetVehicleDamage = function(h, x, y, z, dmg)
+        hits = hits + 1
+        local ent = R.entities[h]
+        ent.deform = ent.deform or {}
+        for _, k in ipairs({ pts[5], pts[40] }) do ent.deform[k] = (ent.deform[k] or 0.0) + dmg / 400.0 end
+    end
+    R.serverSends('bluff-persist:client:apply', ew.netId, 11,
+        U.canonicalJson({ p = { plate = 'DEFORM03', model = ew.model } }), sampled, 0)
+    R.advance(3000)
+    SetVehicleDamage = origDmg
+    check('déformation : un choc à la fois, pas un par point', hits >= 1 and hits <= 3, hits)
+    check('déformation : pas d\'écrasement (point 40 ≤ 3 × sa cible)', (ew.deform[pts[40]] or 0) <= 0.12 * 3, ew.deform[pts[40]])
+end
+
 -- moteur restauré après dégel, maintenu allumé ; gel staff conservé
 do
     local vm, em = newVehicle('ENGINE01')

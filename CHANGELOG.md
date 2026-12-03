@@ -7,6 +7,15 @@ Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure = changemen
 ## 3.1.2 — 2026-12-03
 
 ### Corrigé
+- Moteur enregistré **éteint** au despawn alors qu'il tournait : côté serveur, `GetIsVehicleEngineRunning`
+  renvoie `1` (pas `true`), et la lecture `== true` (3.0.0) effaçait le flag moteur à chaque despawn.
+- Carrosserie **écrasée** puis « réparée » : la réapplication donnait un choc par point déformé avec
+  un rayon de 1000 ; chaque choc déformant tout le véhicule, 29 chocs donnaient 11,7 m pour 2,2 m visés
+  (mesuré en jeu). Désormais un seul choc à la fois sur le point le plus en retard, puis nouvelle mesure
+  (`maxPasses` = 30 chocs max, `damageMultiplier` 140 d'après la mesure ≈ 0,004 m par unité de force).
+- Dégâts effacés peu à peu : une nouvelle mesure (après réapplication approximative) remplaçait la
+  déformation enregistrée. Elle est maintenant **fusionnée** point par point (la plus forte des deux) ;
+  seule une carrosserie réparée efface la déformation.
 - Moteur laissé allumé retrouvé **éteint** au retour (l'état était bien enregistré) : il était rallumé
   alors que le véhicule était encore gelé, et pas maintenu. Il est maintenant rallumé après le dégel,
   avec `SetVehicleKeepEngineOnWhenAbandoned`, puis revérifié pendant 5 s tant que personne n'est au volant.
