@@ -1,4 +1,4 @@
-# qbx_persistence
+# bluff-persist
 
 Persistance des véhicules pour serveur FiveM **Qbox**. Les véhicules personnels laissés dans le monde et les véhicules staff persistants restent **exactement à leur place, dans leur état** (mods, couleurs, usure, carburant, verrouillage, déformation), **y compris après un restart serveur**.
 
@@ -69,10 +69,10 @@ Aucune modification des ressources Qbox n'est nécessaire.
 
 ## 3. Installation
 
-1. Copier le dépôt dans `resources/[qbx]/qbx_persistence`. Le dossier **doit** s'appeler `qbx_persistence`, sinon un avertissement s'affiche au démarrage.
+1. Copier le dépôt dans `resources/[bluffrp]/bluff-persist`. Le dossier **doit** s'appeler `bluff-persist`, sinon un avertissement s'affiche au démarrage.
 2. Dans `server.cfg`, **après** ox_lib, oxmysql, qbx_core, qbx_vehicles, qbx_garages, qbx_vehiclekeys et ox_fuel :
    ```cfg
-   ensure qbx_persistence
+   ensure bluff-persist
 
    # Requis par ox_lib (souvent déjà présent) : permet à ox_lib d'ajouter les ACE.
    # Sans cette ligne, l'ACE staff n'est pas posée et TOUTES les commandes staff sont refusées.
@@ -83,11 +83,11 @@ Aucune modification des ressources Qbox n'est nécessaire.
 
    # Optionnel : webhook Discord pour les logs staff/sécurité.
    # Utiliser « set », PAS « setr » : l'URL ne doit pas être envoyée aux clients.
-   set qbx_persistence_webhook "https://discord.com/api/webhooks/..."
+   set bluff_persist_webhook "https://discord.com/api/webhooks/..."
    ```
 3. Base de données : les tables sont créées et mises à jour automatiquement au démarrage (`Database.autoInstall = true`), via les migrations versionnées de `sql/migrations/` (suivies dans la table `persist_schema`). Sans ce réglage, importer les fichiers de `sql/migrations/` dans l'ordre.
    Optionnel : `sql/optional_fk.sql` ajoute une clé étrangère `ON DELETE CASCADE` vers `player_vehicles`.
-4. Permissions : les commandes staff sont réservées au groupe ACE `Permissions.group` (`group.admin` par défaut). La ressource accorde à ce groupe l'ACE `qbx_persistence.staff`, vérifiée par chaque callback staff.
+4. Permissions : les commandes staff sont réservées au groupe ACE `Permissions.group` (`group.admin` par défaut). La ressource accorde à ce groupe l'ACE `bluff-persist.staff`, vérifiée par chaque callback staff.
 5. Vérifier la [checklist d'intégration](#12-checklist-dintégration), puis dérouler [`TESTS.md`](TESTS.md) avec `Debug = true`.
 
 ---
@@ -147,35 +147,35 @@ Toutes les actions staff sont journalisées (`lib.logger`, console, webhook Disc
 ### Serveur
 ```lua
 -- Le véhicule (handle d'entité serveur) est-il persistant ?
-local ok, id = exports.qbx_persistence:IsPersistent(vehicle)
+local ok, id = exports['bluff-persist']:IsPersistent(vehicle)
 
 -- Rendre persistant / retirer. BLOQUANT (accès base) : appeler depuis un thread.
 -- opts (création seulement) : { frozen = bool, invincible = bool }
-local ok, idOrErr = exports.qbx_persistence:SetPersistent(vehicle, true, { frozen = false })
-local ok, id      = exports.qbx_persistence:SetPersistent(vehicle, false)
+local ok, idOrErr = exports['bluff-persist']:SetPersistent(vehicle, true, { frozen = false })
+local ok, id      = exports['bluff-persist']:SetPersistent(vehicle, false)
 
 -- Véhicules persistants d'un joueur (résumés : id, plate, model, x, y, z, state 'live'|'data', destroyed…)
-local list = exports.qbx_persistence:GetPersistentVehicles(citizenid)
+local list = exports['bluff-persist']:GetPersistentVehicles(citizenid)
 
 -- Sauvegarde immédiate d'un véhicule (snapshot du propriétaire s'il est en jeu). BLOQUANT.
-local saved = exports.qbx_persistence:ForceSave(persistentId)
+local saved = exports['bluff-persist']:ForceSave(persistentId)
 
 -- Résumé d'un véhicule
-local rec = exports.qbx_persistence:GetRecord(persistentId)
+local rec = exports['bluff-persist']:GetRecord(persistentId)
 
 -- État de la ressource (monitoring) : { ready, error, vehicles, live, dirty, flushFailures,
 -- quarantined, pendingDeletes, snapshotQueue, snapshotWaitMs, startedAt }. ready = false → inactive.
-local status = exports.qbx_persistence:GetStatus()
+local status = exports['bluff-persist']:GetStatus()
 
 -- Autodiagnostic (même contrôle que /pcheck) : ok, nombre d'anomalies, { anomalies (20 max) }
-local ok, total, problems = exports.qbx_persistence:SelfCheck()
+local ok, total, problems = exports['bluff-persist']:SelfCheck()
 ```
 Codes d'erreur de `SetPersistent` : `invalid_entity`, `already_persistent`, `excluded_zone`, `invalid_plate`, `busy`, `plate_conflict`, `model_mismatch`, `unproven_origin`, `not_ready`, `db_error`, `not_persistent`, `error`.
 Avant la fin du démarrage, tous les points d'entrée (events, callbacks, exports, commandes) refusent le travail (`not_ready`).
 
 ### Client
 ```lua
-local persistent = exports.qbx_persistence:IsPersistent(vehicle) -- lit la statebag persistentId
+local persistent = exports['bluff-persist']:IsPersistent(vehicle) -- lit la statebag persistentId
 ```
 
 ### Statebags d'entité (lecture seule pour les autres ressources)
@@ -309,7 +309,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | `last_interaction` | Mis à jour quand le conducteur descend ou coupe le moteur | « interaction » = usage réel |
 | Config | `config/shared.lua` (client) + `config/server.lua` (serveur seulement) | les seuils de sécurité et zones ne doivent pas être lisibles par un tricheur |
 | Webhook | Convar serveur `set` | jamais écrit dans un fichier de la ressource |
-| Permissions | `lib.addCommand restricted` + ACE `qbx_persistence.staff` | ACE natif, compatible avec les permissions Qbox |
+| Permissions | `lib.addCommand restricted` + ACE `bluff-persist.staff` | ACE natif, compatible avec les permissions Qbox |
 | Hash de modèle / de props | Normalisés en entier signé 32 bits | les natifs peuvent renvoyer la forme signée ou non signée ; colonnes `INT` signées |
 | Échec d'écriture | Position invalide jamais envoyée à SQL ; lot en échec rejoué véhicule par véhicule ; 3 échecs → mis de côté 10 min + alerte ; suppression en échec rejouée ; écritures en cours suivies (`inflight`) : un arrêt ou une erreur pendant un flush ne perd rien | un enregistrement fautif ne bloque plus les autres, aucune perte à l'arrêt |
 | File de snapshots | 2 modifiés/s (pas de pic resmon), relevé à 6/s au-delà de 40 en file ; 10 en file max par joueur | débit faible au repos, pas de retard en charge, un joueur ne peut pas monopoliser la file |
@@ -328,7 +328,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 - [ ] Artifact FXServer ≥ 10731 et OneSync actif (sinon la ressource refuse de démarrer : `dependencies` du manifest). À VÉRIFIER : `SetEntityOrphanMode` présent sur cet artifact.
 - [ ] `add_ace resource.ox_lib command.add_ace allow` dans `server.cfg` : `/padmin` fonctionne pour un admin.
 - [ ] `qbx:enableVehiclePersistence` à `false` (sinon avertissement au démarrage et doublons).
-- [ ] `exports.qbx_persistence:GetStatus().ready == true` après le démarrage.
+- [ ] `exports['bluff-persist']:GetStatus().ready == true` après le démarrage.
 - [ ] Optionnel : `set sv_stateBagStrictMode true`, puis vérifier que ox_fuel (carburant à la pompe), qbx_vehiclekeys et vos autres scripts fonctionnent toujours.
 - [ ] `oxmysql` connecté à MariaDB 10.6+. Le compte SQL peut faire `CREATE TABLE`, sinon importer `sql/migrations/` dans l'ordre.
 - [ ] Ordre des `ensure` respecté.
@@ -362,7 +362,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
   En cas de doute : `AntiDupe.ignorePopulationTypes = {}` (tout suivre, comportement d'origine).
 
 **Arrêts**
-- [ ] `stop qbx_persistence` : les requêtes envoyées à oxmysql pendant l'arrêt sont exécutées (sinon, s'appuyer sur les flushs txAdmin et `flushInterval`).
+- [ ] `stop bluff-persist` : les requêtes envoyées à oxmysql pendant l'arrêt sont exécutées (sinon, s'appuyer sur les flushs txAdmin et `flushInterval`).
 - [ ] Les events txAdmin `txAdmin:events:scheduledRestart` et `serverShuttingDown` sont bien reçus.
 
 **Shells / logements**
@@ -419,7 +419,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 
 | Symptôme | Piste |
 |---|---|
-| `config : …` puis « configuration invalide … INACTIF » | corriger chaque ligne signalée dans `config/shared.lua` ou `config/server.lua` (toutes sont listées), puis `restart qbx_persistence` |
+| `config : …` puis « configuration invalide … INACTIF » | corriger chaque ligne signalée dans `config/shared.lua` ou `config/server.lua` (toutes sont listées), puis `restart bluff-persist` |
 | Rien ne réapparaît | `Debug = true` ; vérifier `N véhicule(s) persistant(s) chargé(s)` au démarrage ; `/pdebug` pour voir les états |
 | `apply … échec, nouvel essai` en boucle | le client propriétaire ne reçoit ou n'applique pas les props : erreurs F8, version d'ox_lib, `applyTimeout` |
 | Véhicule « nu » (sans mods) | le snapshot initial n'a jamais été reçu : rester près du véhicule après `/persist` ; vérifier les logs `security` (props rejetées) |
@@ -430,7 +430,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | `resmon` élevé | `/pprofile` : regarder le pire tick du streamer, la file et le flush ; augmenter `tickInterval`, réduire les plafonds |
 | `/pcheck` signale des anomalies | noter les lignes et `/pprofile`, redémarrer la ressource (l'état est reconstruit depuis la base) ; signaler le cas : c'est un bug |
 | `anti-dupe … copie non prouvée … spawn reporté` | une autre ressource a créé un véhicule avec la plaque d'un véhicule persistant : vérifier qu'il vient bien de qbx_garages (statebag `vehicleid`) ou mettre `AntiDupe.requireGarageProof = false` |
-| `démarrage interrompu` / ressource inactive | message juste au-dessus dans la console (base, `Config.Garage`…) ; `GetStatus().error` ; corriger puis `restart qbx_persistence` |
+| `démarrage interrompu` / ressource inactive | message juste au-dessus dans la console (base, `Config.Garage`…) ; `GetStatus().error` ; corriger puis `restart bluff-persist` |
 | `boot:alert … purge annulée` | la table des garages dit que la plupart des véhicules ne sont plus « sortis » : vérifier `Config.Garage` (table, colonnes, valeurs de `state`). Rien n'a été supprimé |
 | `save:failed … mis de côté` | un véhicule n'arrive pas à s'écrire en base (valeur invalide, contrainte) : erreur oxmysql dans la console ; il est retenté toutes les 10 min sans bloquer les autres |
 | Commandes staff refusées à un admin | `add_ace resource.ox_lib command.add_ace allow` manquant dans `server.cfg` |

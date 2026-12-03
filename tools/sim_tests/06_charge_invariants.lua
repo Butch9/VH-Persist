@@ -27,7 +27,7 @@ end
 local done0 = Snapshots.stats.snapshots
 for i, rec in ipairs(burst) do
     local be = R.entities[rec.entity]
-    R.clientSends(1, 'qbx_persistence:server:snapshot', be.netId, 'damage',
+    R.clientSends(1, 'bluff-persist:server:snapshot', be.netId, 'damage',
         { props = { plate = be.plate, model = be.model, color1 = 100 + i } })
 end
 R.advance(1100)

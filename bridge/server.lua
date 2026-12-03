@@ -18,7 +18,7 @@ for i = 1, #categories do
     local ok, mod = pcall(require, ('bridge.%s.%s.server'):format(cat, name))
     if not ok then
         if required[cat] then
-            error(('[qbx_persistence] adaptateur %s/%s impossible à charger : %s'):format(cat, name, mod))
+            error(('[bluff-persist] adaptateur %s/%s impossible à charger : %s'):format(cat, name, mod))
         end
         U.warn('Adaptateur %s/%s impossible à charger (%s) : repli sur "none"', cat, name, tostring(mod))
         mod = require(('bridge.%s.none.server'):format(cat))

@@ -52,13 +52,13 @@ local function clientCommand(name, help, event)
     end)
 end
 
-clientCommand(config.Commands.admin, L('cmd_admin_help'), 'qbx_persistence:client:openAdmin')
-clientCommand(config.Commands.spawn, L('cmd_spawn_help'), 'qbx_persistence:client:openSpawn')
+clientCommand(config.Commands.admin, L('cmd_admin_help'), 'bluff-persist:client:openAdmin')
+clientCommand(config.Commands.spawn, L('cmd_spawn_help'), 'bluff-persist:client:openSpawn')
 
 -------------------------------------------------------------------------------
 -- Panneau : liste des véhicules du chunk (ou des 9 chunks autour)
 -------------------------------------------------------------------------------
-staffCallback('qbx_persistence:server:admin:list', function(src, ring)
+staffCallback('bluff-persist:server:admin:list', function(src, ring)
     ring = (ring == 1) and 1 or 0
     local ped = GetPlayerPed(src)
     local c = GetEntityCoords(ped)
@@ -131,11 +131,14 @@ function actions.lock(src, rec)
     local locked = not U.hasFlag(rec.flags, F.LOCKED)
     rec.flags = U.setFlag(rec.flags, F.LOCKED, locked)
     Saver.markDirty(rec, D.META)
-    if rec.entity and DoesEntityExist(rec.entity) then SetVehicleDoorsLocked(rec.entity, U.lockStatus(locked)) end
+    if rec.entity and DoesEntityExist(rec.entity) then
+        SetVehicleDoorsLocked(rec.entity, U.lockStatus(locked))
+        Bridge.keys.setLocked(rec.entity, locked)
+    end
     return true
 end
 
-staffCallback('qbx_persistence:server:admin:action', function(src, id, action)
+staffCallback('bluff-persist:server:admin:action', function(src, id, action)
     local fn = type(action) == 'string' and actions[action]
     local rec = math.type(id) == 'integer' and Store.get(id)
     if not fn or not rec then return false end
@@ -167,7 +170,7 @@ local function randomPlate()
     return nil
 end
 
-staffCallback('qbx_persistence:server:admin:spawn', function(src, opts)
+staffCallback('bluff-persist:server:admin:spawn', function(src, opts)
     if type(opts) ~= 'table' then return false, 'bad_request' end
     local model = type(opts.model) == 'string' and opts.model:lower() or ''
     if not model:match('^[%w_]+$') or #model > 32 then return false, 'bad_model' end
@@ -200,6 +203,7 @@ staffCallback('qbx_persistence:server:admin:spawn', function(src, opts)
     SetEntityRoutingBucket(entity, GetPlayerRoutingBucket(src))
     SetVehicleNumberPlateText(entity, plate)
     if opts.locked then SetVehicleDoorsLocked(entity, U.LOCK_LOCKED) end
+    Bridge.keys.setLocked(entity, opts.locked == true)
     if opts.frozen then FreezeEntityPosition(entity, true) end
     if opts.invincible then Entity(entity).state:set('qbxp:inv', true, true) end
 
@@ -229,7 +233,7 @@ lib.addCommand(config.Commands.debug, { help = L('cmd_debug_help'), restricted =
     if source == 0 then return end
     local on = not debugSubs[source]
     debugSubs[source] = on or nil
-    TriggerClientEvent('qbx_persistence:client:debugToggle', source, on)
+    TriggerClientEvent('bluff-persist:client:debugToggle', source, on)
     Bridge.logs.log(source, 'staff:debug', on and 'overlay activé' or 'overlay désactivé')
 end)
 
@@ -280,7 +284,7 @@ local DEBUG_BPS = 50000
 U.every('overlay de debug', cfg.debugInterval, function()
     for src in pairs(debugSubs) do
         if GetPlayerPed(src) ~= 0 then
-            TriggerLatentClientEvent('qbx_persistence:client:debugData', src, DEBUG_BPS, debugPayload(src))
+            TriggerLatentClientEvent('bluff-persist:client:debugData', src, DEBUG_BPS, debugPayload(src))
         else
             debugSubs[src] = nil
         end
@@ -330,9 +334,9 @@ lib.addCommand(config.Commands.check, { help = L('cmd_check_help'), restricted =
     local lines = { total == 0 and 'autodiagnostic : aucune anomalie'
         or ('autodiagnostic : %d anomalie(s)'):format(total) }
     for i = 1, #problems do lines[#lines + 1] = '  - ' .. problems[i] end
-    for i = 1, #lines do print('^5[qbx_persistence]^7 ' .. lines[i]) end
+    for i = 1, #lines do print('^5[bluff-persist]^7 ' .. lines[i]) end
     if total > 0 then Bridge.logs.log(source, 'diagnostic', ('%d anomalie(s) : %s'):format(total, problems[1])) end
-    if source ~= 0 then TriggerClientEvent('qbx_persistence:client:profile', source, lines) end
+    if source ~= 0 then TriggerClientEvent('bluff-persist:client:profile', source, lines) end
 end)
 
 --- SelfCheck() -> ok, total, { anomalies (20 max) }
@@ -343,9 +347,9 @@ end)
 
 lib.addCommand(config.Commands.profile, { help = L('cmd_profile_help'), restricted = config.Permissions.group }, function(source)
     local lines = Admin.profile()
-    for i = 1, #lines do print('^5[qbx_persistence]^7 ' .. lines[i]) end
+    for i = 1, #lines do print('^5[bluff-persist]^7 ' .. lines[i]) end
     if source ~= 0 then
-        TriggerClientEvent('qbx_persistence:client:profile', source, lines)
+        TriggerClientEvent('bluff-persist:client:profile', source, lines)
     end
 end)
 

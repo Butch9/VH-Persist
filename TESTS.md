@@ -1,4 +1,4 @@
-# qbx_persistence — Checklists de tests en jeu
+# bluff-persist — Checklists de tests en jeu
 
 Toutes les checklists, phase par phase, pour la future session de test.
 Avant de commencer : `Debug = true` dans `config/shared.lua`, console serveur et F8 ouvertes.
@@ -9,7 +9,7 @@ Notation : **▶** action/commande · **✔** résultat attendu.
 ## Phase 2 — Noyau (sauvegarde/restauration + restart)
 
 ### 2.1 Démarrage
-- ▶ `ensure qbx_persistence` (après ox_lib, oxmysql, qbx_core, qbx_vehicles, qbx_garages)
+- ▶ `ensure bluff-persist` (après ox_lib, oxmysql, qbx_core, qbx_vehicles, qbx_garages)
 - ✔ Console : `N véhicule(s) persistant(s) chargé(s) en X ms`, aucune erreur rouge.
 - ✔ En base : tables `persist_vehicles`, `persist_vehicle_props`, `persist_vehicle_deformation` créées.
 
@@ -29,7 +29,7 @@ Notation : **▶** action/commande · **✔** résultat attendu.
 - ▶ `/unpersist` dans le véhicule → ✔ notification, ligne supprimée en base (et dans les 2 autres tables).
 
 ### 2.4 Restart de la ressource seule
-- ▶ Garer 2 véhicules persistants (1 perso, 1 staff) près de soi. `restart qbx_persistence`.
+- ▶ Garer 2 véhicules persistants (1 perso, 1 staff) près de soi. `restart bluff-persist`.
 - ✔ Console : `2 véhicule(s) ré-adopté(s)` ; les véhicules ne clignotent pas, pas de doublon.
 
 ### 2.5 Restart complet du serveur
@@ -61,7 +61,7 @@ hystérésis, anti-dupe) — 24 tests doivent passer.
 - ✔ Notification « 400 véhicules de test générés (X ms) ».
 - ✔ Les véhicules apparaissent **progressivement** (≈ 40/s), les plus proches d'abord, sans freeze client.
 - ✔ Au plus `maxPerPlayer` (80) véhicules en jeu autour de vous.
-- ▶ Ouvrir `resmon` → ✔ `qbx_persistence` < 0,5 ms serveur, ≈ 0,00–0,02 ms client une fois le spawn fini.
+- ▶ Ouvrir `resmon` → ✔ `bluff-persist` < 0,5 ms serveur, ≈ 0,00–0,02 ms client une fois le spawn fini.
 - ▶ Ouvrir la console serveur avec `Debug = true` → ✔ pas de message d'échec `apply … échec`.
 
 ### 3.2 Hystérésis et despawn
@@ -108,8 +108,8 @@ Avec `Debug = true`, chaque snapshot affiche `snapshot <id> (<raison>) de <joueu
 - ▶ Pendant ce temps, `SELECT updated_at FROM persist_vehicles` → ✔ mis à jour seulement au flush.
 
 ### 4.3 Arrêts
-- ▶ Garer un véhicule, attendre < 30 s, `stop qbx_persistence`.
-  ✔ Console : `arrêt : N lot(s) de sauvegarde envoyé(s)` ; position correcte après `start qbx_persistence`.
+- ▶ Garer un véhicule, attendre < 30 s, `stop bluff-persist`.
+  ✔ Console : `arrêt : N lot(s) de sauvegarde envoyé(s)` ; position correcte après `start bluff-persist`.
 - ▶ Programmer un restart txAdmin dans 2 min. ✔ À T-60 s : `restart planifié dans 60 s : sauvegarde complète`.
   Après le restart : tous les véhicules à leur place, avec leurs dernières modifs.
 - ▶ Arrêt du serveur depuis txAdmin → ✔ `arrêt du serveur : sauvegarde`.
@@ -158,12 +158,12 @@ Les tests ci-dessous demandent un **compte de test** et un outil d'exécution Lu
 (console F8 d'un serveur de dev avec `sv_scriptHookAllowed` / menu de dev). **Ne jamais faire sur la prod.**
 
 ### 6.1 Événements forgés
-- ▶ Depuis un client non admin : `TriggerServerEvent('qbx_persistence:server:snapshot', <netId d'un véhicule persistant éloigné>, 'exit', { props = {} })`
+- ▶ Depuis un client non admin : `TriggerServerEvent('bluff-persist:server:snapshot', <netId d'un véhicule persistant éloigné>, 'exit', { props = {} })`
   ✔ Ignoré ; si le joueur n'est ni propriétaire ni conducteur : rien en base.
 - ▶ Même chose avec `{ props = { plate = '<plaque>', model = <hash>, modEngine = 999 } }` sur son propre véhicule
   ✔ Log `security … props-invalid … invalid:modEngine`.
 - ▶ Envoyer 50 snapshots en boucle → ✔ seuls ~8 acceptés ; après 10 rejets en 5 min : log `security:alert` (+ webhook).
-- ▶ `TriggerServerEvent('qbx_persistence:server:applied', 1, 1)` → ✔ ignoré, aucune erreur console.
+- ▶ `TriggerServerEvent('bluff-persist:server:applied', 1, 1)` → ✔ ignoré, aucune erreur console.
 - ▶ Vérifier qu'aucun event ne permet de spawn/déplacer/supprimer : relire `server/net.lua` (3 events, aucun ne le fait).
 
 ### 6.2 Incohérences
@@ -175,7 +175,7 @@ Les tests ci-dessous demandent un **compte de test** et un outil d'exécution Lu
 ### 6.3 Commandes staff
 - ▶ Joueur sans `group.admin` : `/persist`, `/unpersist`, `/ploadtest 10` → ✔ refusées par ox_lib.
 - ▶ En admin : chaque commande → ✔ ligne de log `staff:*` (console + `lib.logger` + webhook si configuré).
-- ▶ Webhook : `set qbx_persistence_webhook "https://discord.com/api/webhooks/..."` dans server.cfg, restart
+- ▶ Webhook : `set bluff_persist_webhook "https://discord.com/api/webhooks/..."` dans server.cfg, restart
   ✔ messages regroupés (≤ 1 envoi / 2 s) dans le salon Discord.
 
 ---
@@ -224,16 +224,16 @@ Hors jeu : exports, menu joueur, panneau staff (permissions, actions), spawn sta
 - ▶ `resmon` overlay actif : coût client attendu ~0,1–0,3 ms (boucle de dessin) ; `/pdebug` à nouveau → ✔ retour ≈ 0,00 ms.
 
 ### 7.7 Abandon
-- ▶ En base : `UPDATE persist_vehicles SET last_interaction = UNIX_TIMESTAMP() - 8*86400 WHERE id = <id>` (véhicule hors de portée), `restart qbx_persistence`.
+- ▶ En base : `UPDATE persist_vehicles SET last_interaction = UNIX_TIMESTAMP() - 8*86400 WHERE id = <id>` (véhicule hors de portée), `restart bluff-persist`.
 - ✔ ~60 s après le démarrage : `abandon : 1 véhicule(s) traité(s)`, véhicule en fourrière, propriétaire notifié s'il est connecté.
 
 ### 7.8 Exports (depuis une autre ressource de test)
 ```lua
 local veh = GetVehiclePedIsIn(GetPlayerPed(src), false)
-print(exports.qbx_persistence:IsPersistent(veh))              -- true, id
-print(json.encode(exports.qbx_persistence:GetPersistentVehicles('<citizenid>')))
-print(exports.qbx_persistence:ForceSave(id))                  -- true (dans un thread)
-print(exports.qbx_persistence:SetPersistent(veh, false))      -- true, id
+print(exports['bluff-persist']:IsPersistent(veh))              -- true, id
+print(json.encode(exports['bluff-persist']:GetPersistentVehicles('<citizenid>')))
+print(exports['bluff-persist']:ForceSave(id))                  -- true (dans un thread)
+print(exports['bluff-persist']:SetPersistent(veh, false))      -- true, id
 ```
 
 ---
@@ -249,7 +249,7 @@ Hors jeu : `./tools/check.sh` → `OK` (luac, luacheck, locales, events, 17 test
 
 ### 8.2 Charge réaliste (objectif < 0,5 ms serveur)
 - ▶ 3 zones × `/ploadtest 400` (1 200 véhicules), 10+ joueurs qui se déplacent (dont véhicules rapides).
-- ▶ `resmon 1` pendant 5 min. ✔ `qbx_persistence` serveur < 0,5 ms en moyenne ; pics brefs acceptables pendant l'arrivée dans une zone dense.
+- ▶ `resmon 1` pendant 5 min. ✔ `bluff-persist` serveur < 0,5 ms en moyenne ; pics brefs acceptables pendant l'arrivée dans une zone dense.
 - ▶ `/pprofile` → ✔ « pire tick » du streamer < 5 ms ; dernier flush < 50 ms.
 - ▶ Client au repos (à pied, sans overlay) : ✔ 0,00–0,02 ms.
 - ▶ Si au-dessus : `Streaming.tickInterval = 2000`, `maxPerPlayer = 60`, `spawnBudget = 3` ; refaire la mesure et noter les valeurs.
@@ -313,7 +313,7 @@ Corrections issues de cette vérification (à re-tester en jeu en priorité) :
 
 ## Performances resmon (cibles : repos 0.00, actions ≤ 0.02)
 
-Mesures hors jeu et contreparties : `docs/RESMON.md`. En jeu, F8 → `resmon 1`, colonne de `qbx_persistence`.
+Mesures hors jeu et contreparties : `docs/RESMON.md`. En jeu, F8 → `resmon 1`, colonne de `bluff-persist`.
 Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profiler record 500` puis `profiler view`).
 
 ### R.1 Client au repos
@@ -366,7 +366,7 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 ## Version 2.0.0 : corrections de l'audit (2026-12-02)
 
 ### A.1 Démarrage et configuration
-- ▶ Démarrer le serveur → ✔ `exports.qbx_persistence:GetStatus().ready == true` (console serveur : `lua print(json.encode(exports.qbx_persistence:GetStatus()))` via un script de test).
+- ▶ Démarrer le serveur → ✔ `exports['bluff-persist']:GetStatus().ready == true` (console serveur : `lua print(json.encode(exports['bluff-persist']:GetStatus()))` via un script de test).
 - ▶ F8 côté client : `config/server.lua` n'est pas téléchargé (absent du cache client de la ressource).
 - ▶ Mettre un mauvais nom de colonne dans `Config.Garage` → ✔ « démarrage interrompu » + « INACTIF », `GetStatus().ready == false`. Remettre, redémarrer.
 - ▶ `setr qbx:enableVehiclePersistence true` → ✔ avertissement au démarrage. Remettre à `false`.
@@ -385,12 +385,12 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 - ▶ Noter `NetworkGetFirstEntityOwner(veh)` : −1/0 pour un véhicule de garage, id joueur pour un véhicule client.
 
 ### A.4 Logs et webhook
-- ▶ Spammer un event `qbx_persistence:server:snapshot` mal formé (client de test) → ✔ au plus ~10 lignes `security` + 1 alerte en 5 min.
+- ▶ Spammer un event `bluff-persist:server:snapshot` mal formé (client de test) → ✔ au plus ~10 lignes `security` + 1 alerte en 5 min.
 - ▶ Joueur nommé `@everyone` qui déclenche un log → ✔ aucun ping sur Discord.
 
 ### A.5 Sauvegarde
 - ▶ Pendant un flush, rendre une écriture impossible (ex. `ALTER TABLE persist_vehicles MODIFY z FLOAT UNSIGNED` sur une base de TEST avec un véhicule à z négatif) → ✔ les autres véhicules sont sauvés, alerte `save:failed` après 3 essais.
-- ▶ `stop qbx_persistence` avec des véhicules modifiés → ✔ « arrêt : N transaction(s) de sauvegarde envoyée(s) », positions retrouvées au redémarrage.
+- ▶ `stop bluff-persist` avec des véhicules modifiés → ✔ « arrêt : N transaction(s) de sauvegarde envoyée(s) », positions retrouvées au redémarrage.
 
 ## Version 2.1.0 : audit v2 (2026-12-02)
 
@@ -410,8 +410,8 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
 - ▶ Couler un véhicule au port puis s'éloigner immédiatement (despawn avant 30 s) → ✔ pas de fourrière ; revenir → le véhicule réapparaît, la politique se réévalue.
 
 ### B.5 Arrêt
-- ▶ Modifier 20 véhicules, attendre le début d'un flush (`Debug = true` : « flush : … ») et faire `stop qbx_persistence` pendant ce flush → ✔ après `start`, toutes les modifications sont là.
-- ▶ `restart qbx_persistence` pendant que des véhicules apparaissent → ✔ aucun véhicule gelé ou « nu » après le redémarrage.
+- ▶ Modifier 20 véhicules, attendre le début d'un flush (`Debug = true` : « flush : … ») et faire `stop bluff-persist` pendant ce flush → ✔ après `start`, toutes les modifications sont là.
+- ▶ `restart bluff-persist` pendant que des véhicules apparaissent → ✔ aucun véhicule gelé ou « nu » après le redémarrage.
 
 ### B.6 Charge
 - ▶ 30+ joueurs actifs : `/pprofile` → ✔ « plus ancien » de la file de snapshots reste sous ~10 s, « refusés » à 0.
@@ -433,24 +433,33 @@ Pour le serveur : `/pprofile` (temps par phase) et le profiler FXServer (`profil
   → ✔ un seul véhicule à l'arrivée (celui du garage), log « sorti du garage pendant son spawn » si la course a eu lieu.
 
 ### C.4 Resmon réel (référence : docs/RESMON.md)
-- ▶ Serveur avec 40+ joueurs, majoritairement immobiles (RP) : `resmon` → ✔ `qbx_persistence` affiche `0.00` côté serveur la plupart du temps, pics ≤ `0.02`.
+- ▶ Serveur avec 40+ joueurs, majoritairement immobiles (RP) : `resmon` → ✔ `bluff-persist` affiche `0.00` côté serveur la plupart du temps, pics ≤ `0.02`.
 - ▶ Noter les valeurs observées dans docs/RESMON.md (colonne « en jeu ») pour comparer au simulateur.
 
 ## Version 2.2.1 (2026-12-02)
 
 ### D.1 Chargement client
-- ▶ Se connecter, ouvrir F8 → ✔ aucune erreur `qbx_persistence` (en particulier pas de `global 'os'`
+- ▶ Se connecter, ouvrir F8 → ✔ aucune erreur `bluff-persist` (en particulier pas de `global 'os'`
   ni de `module 'client.snapshot' not found`).
 - ▶ `/mesvehicules` → ✔ le menu s'ouvre (preuve que les modules client sont chargés).
+
+## Version 3.0.0 (2026-12-03)
+
+### D.4 Verrou et moteur après éloignement
+- ▶ Véhicule perso persistant, **déverrouillé**, moteur **allumé**, descendre. S'éloigner > despawnRadius
+  (350 m) puis revenir.
+- ✔ Portières toujours ouvertes (on monte sans clé « verrouillé »), moteur qui tourne.
+- ▶ Même chose verrouillé, moteur coupé → ✔ verrouillé, moteur éteint.
+- ▶ `restart bluff-persist` à côté d'un véhicule ouvert moteur allumé → ✔ même résultat.
 
 ## Version 2.2.2 (2026-12-02)
 
 ### D.2 Clés après respawn
-- ▶ Véhicule perso persistant, verrouillé. `restart qbx_persistence` (ou s'éloigner > despawnRadius puis revenir).
+- ▶ Véhicule perso persistant, verrouillé. `restart bluff-persist` (ou s'éloigner > despawnRadius puis revenir).
 - ✔ Le propriétaire déverrouille et démarre son véhicule sans `/addkeys` ni message « pas les clés ».
 - ▶ Se déconnecter, faire réapparaître le véhicule avec un autre joueur, se reconnecter → ✔ même résultat.
 - ▶ Un autre joueur (non propriétaire) essaie → ✔ il n'a pas les clés.
 - ▶ Ranger ce véhicule dans un garage qbx_garages → ✔ accepté, persistance retirée (log `garage:garaged`).
 
 ### D.3 Connexion d'un joueur
-- ▶ Se connecter avec la console serveur ouverte → ✔ aucune `SCRIPT ERROR … invalid entity` de qbx_persistence.
+- ▶ Se connecter avec la console serveur ouverte → ✔ aucune `SCRIPT ERROR … invalid entity` de bluff-persist.

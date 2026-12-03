@@ -34,7 +34,7 @@ end
 -- Joueur : « Mes véhicules »
 -------------------------------------------------------------------------------
 function Menus.openMyVehicles()
-    local list = lib.callback.await('qbx_persistence:server:getMyVehicles', false)
+    local list = lib.callback.await('bluff-persist:server:getMyVehicles', false)
     if list == false then return end -- rate limit
     if not list or #list == 0 then
         lib.notify({ title = L('my_vehicles_title'), description = L('my_vehicles_empty'), type = 'inform' })
@@ -75,7 +75,7 @@ end
 local openAdmin -- déclaration anticipée (les sous-menus reviennent à la liste)
 
 local function doAction(v, action, ring)
-    local ok, msg = lib.callback.await('qbx_persistence:server:admin:action', false, v.id, action)
+    local ok, msg = lib.callback.await('bluff-persist:server:admin:action', false, v.id, action)
     lib.notify({
         title = L('admin_title'),
         description = ok and L(msg or 'admin_action_ok', action, v.plate) or L('admin_action_fail', action),
@@ -117,7 +117,7 @@ local function openVehicleMenu(v, ring)
 end
 
 openAdmin = function(ring)
-    local data = lib.callback.await('qbx_persistence:server:admin:list', false, ring or 0)
+    local data = lib.callback.await('bluff-persist:server:admin:list', false, ring or 0)
     if not data then return end
 
     local options = {
@@ -145,7 +145,7 @@ openAdmin = function(ring)
     lib.showContext('qbxp_admin')
 end
 
-RegisterNetEvent('qbx_persistence:client:openAdmin', function() openAdmin(0) end)
+RegisterNetEvent('bluff-persist:client:openAdmin', function() openAdmin(0) end)
 
 -------------------------------------------------------------------------------
 -- Staff : spawn avec options
@@ -184,7 +184,7 @@ function Menus.openSpawn()
     end
     local vtype = input[2] == 'auto' and detectType(hash) or input[2]
 
-    local ok, netIdOrErr, id = lib.callback.await('qbx_persistence:server:admin:spawn', false, {
+    local ok, netIdOrErr, id = lib.callback.await('bluff-persist:server:admin:spawn', false, {
         model = model, vtype = vtype, persistent = input[3] == true,
         locked = input[4] == true, frozen = input[5] == true, invincible = input[6] == true,
     })
@@ -195,14 +195,14 @@ function Menus.openSpawn()
     end
 end
 
-RegisterNetEvent('qbx_persistence:client:openSpawn', function() Menus.openSpawn() end)
+RegisterNetEvent('bluff-persist:client:openSpawn', function() Menus.openSpawn() end)
 
 -------------------------------------------------------------------------------
 -- Profiling (affichage côté staff)
 -------------------------------------------------------------------------------
-RegisterNetEvent('qbx_persistence:client:profile', function(lines)
+RegisterNetEvent('bluff-persist:client:profile', function(lines)
     if type(lines) ~= 'table' then return end
-    for i = 1, #lines do print('[qbx_persistence] ' .. tostring(lines[i])) end
+    for i = 1, #lines do print('[bluff-persist] ' .. tostring(lines[i])) end
     lib.notify({ title = L('profile_title'), description = table.concat(lines, '\n'), type = 'inform', duration = 15000 })
 end)
 

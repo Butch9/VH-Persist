@@ -37,14 +37,14 @@ local function serverSetup(opts)
         return nil
     end
     R.clientHandlers = {
-        ['qbx_persistence:client:apply'] = function(target, netId, token)
-            R.clientSends(target, 'qbx_persistence:server:applied', netId, token, nil)
+        ['bluff-persist:client:apply'] = function(target, netId, token)
+            R.clientSends(target, 'bluff-persist:server:applied', netId, token, nil)
         end,
-        ['qbx_persistence:client:requestSnapshot'] = function(target, netId, reqId)
+        ['bluff-persist:client:requestSnapshot'] = function(target, netId, reqId)
             local h = NetworkGetEntityFromNetworkId(netId)
             local e = R.entities[h]
             if not e then return end
-            R.clientSends(target, 'qbx_persistence:server:snapshot', netId, 'request', R.fakeSnapshot(e), reqId)
+            R.clientSends(target, 'bluff-persist:server:snapshot', netId, 'request', R.fakeSnapshot(e), reqId)
         end,
     }
     -- snapshot réaliste (~110 clés comme lib.getVehicleProperties)
@@ -200,7 +200,7 @@ scenario('srv_snapshots', 'serveur', 'action', '20 joueurs descendent de leur v�
             local owner = NetworkGetEntityOwner(rec.entity)
             if owner > 0 then
                 local snap = R.fakeSnapshot(e)
-                R.clientSends(owner, 'qbx_persistence:server:snapshot', e.netId, 'exit', snap)
+                R.clientSends(owner, 'bluff-persist:server:snapshot', e.netId, 'exit', snap)
             end
         end
     end
@@ -286,7 +286,7 @@ local function applyMany(R, count, perSecond, withDeform)
     for i = 1, count do
         local veh, e = R.newVehicle(('APP%05d'):format(i), 50.0 + i, 0.0, 30.0)
         e.state.persistentId = i
-        R.serverSends('qbx_persistence:client:apply', e.netId, i, stored, deform, 0)
+        R.serverSends('bluff-persist:client:apply', e.netId, i, stored, deform, 0)
         R.advance(interval)
     end
 end
@@ -401,7 +401,7 @@ if only then
 end
 
 local lines = {
-    ('# Simulation resmon — qbx_persistence (%s)'):format(os.date('%Y-%m-%d')),
+    ('# Simulation resmon — bluff-persist (%s)'):format(os.date('%Y-%m-%d')),
     '',
     ('Coût modélisé d\'un natif : %s µs. Valeurs en **ms par image à 60 i/s** (unité de resmon).'):format(os.getenv('NATIVE_US') or '0.5'),
     ('Cibles : repos **< %.3f** (affiché 0.00) · actions **≤ %.2f** en moyenne sur 1 s.'):format(TARGET_IDLE, TARGET_PEAK),

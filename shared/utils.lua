@@ -8,7 +8,7 @@ local U = {}
 -------------------------------------------------------------------------------
 -- Logs
 -------------------------------------------------------------------------------
-local PREFIX = '^5[qbx_persistence]^7 '
+local PREFIX = '^5[bluff-persist]^7 '
 
 function U.debug(fmt, ...)
     if not config.Debug then return end

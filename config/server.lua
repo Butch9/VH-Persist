@@ -1,5 +1,5 @@
 --[[
-    qbx_persistence — configuration SERVEUR
+    bluff-persist — configuration SERVEUR
     ========================================
     Ce fichier n'est PAS envoyé aux clients (absent de `files` dans fxmanifest.lua) :
     seuils de sécurité, exclusions, politiques et SQL restent invisibles pour un tricheur.
@@ -237,7 +237,7 @@ local server = {
     ---------------------------------------------------------------------------
     Permissions = {
         -- Groupe ACE autorisé à utiliser les commandes staff.
-        -- La ressource ajoute l'ACE « qbx_persistence.staff » à ce groupe.
+        -- La ressource ajoute l'ACE « bluff-persist.staff » à ce groupe.
         group = 'group.admin',
     },
 
@@ -272,9 +272,9 @@ local server = {
     -- Logs
     ---------------------------------------------------------------------------
     Logs = {
-        -- Webhook Discord : dans server.cfg, `set qbx_persistence_webhook "https://..."`
+        -- Webhook Discord : dans server.cfg, `set bluff_persist_webhook "https://..."`
         -- (utiliser `set`, PAS `setr`, pour qu'il ne soit pas envoyé aux clients).
-        webhookConvar = 'qbx_persistence_webhook',
+        webhookConvar = 'bluff_persist_webhook',
         console = true, -- recopier les logs staff/sécurité dans la console serveur
     },
 }

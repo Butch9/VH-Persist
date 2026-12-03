@@ -82,7 +82,7 @@ if checkedKeys < 100 then fail('trop peu de clés de config trouvées (%d) : mot
 local events = 0
 for _, path in ipairs(list("find ./server -name '*.lua' | sort")) do
     local src = read(path)
-    for name, body in src:gmatch("RegisterNetEvent%('(qbx_persistence:server:[%w:]+)',%s*function%b()(.-)\nend%)") do
+    for name, body in src:gmatch("RegisterNetEvent%('(bluff%-persist:server:[%w:]+)',%s*function%b()(.-)\nend%)") do
         events = events + 1
         local head = body:sub(1, 900)
         if not head:find('Store%.ready') then fail('%s : %s sans garde Store.ready', path, name) end

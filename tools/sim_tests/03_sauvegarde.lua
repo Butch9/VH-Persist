@@ -21,7 +21,7 @@ for _, rec in pairs(Store.records) do if rec.spawnState == 'live' and rec.vehicl
 local snapBefore = Snapshots.stats.snapshots
 local e = R.entities[someLive.entity]
 local function sendSnap(props)
-    R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'exit',
+    R.clientSends(1, 'bluff-persist:server:snapshot', e.netId, 'exit',
         { props = props, extra = { engineOn = false } })
 end
 local function playerAt(x, y) R.movePlayer(1, x, y) end
@@ -71,7 +71,7 @@ check('position mise à jour', math.abs(someLive.x - e.x) < 0.01)
 -- 13. Un client non propriétaire et non conducteur ne peut pas envoyer de snapshot
 R.addPlayer(9, someLive.x + 10.0, someLive.y) -- le joueur 1 (à 2 m) reste propriétaire réseau
 local snaps3 = Snapshots.stats.snapshots
-R.clientSends(9, 'qbx_persistence:server:snapshot', e.netId, 'exit', { props = { plate = e.plate, model = e.model, color1 = 1 } })
+R.clientSends(9, 'bluff-persist:server:snapshot', e.netId, 'exit', { props = { plate = e.plate, model = e.model, color1 = 1 } })
 R.advance(600)
 check('snapshot d\'un non-propriétaire refusé', Snapshots.stats.snapshots == snaps3)
 R.removePlayer(9)
@@ -89,18 +89,18 @@ check('déformation : false = intacte', Security.sanitizeDeform(false) == false)
 
 R.movePlayer(1, someLive.x + 2.0, someLive.y)
 R.advance(2000)
-R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'damage',
+R.clientSends(1, 'bluff-persist:server:snapshot', e.netId, 'damage',
     { props = { plate = e.plate, model = e.model, color1 = 9 }, deform = '5,7,3|4:0.2:0:-0.1' })
 R.advance(600)
 check('déformation : stockée et marquée', (someLive.dirty & Store.D.DEFORM) ~= 0 and (someLive.flags & Store.F.DEFORMED) ~= 0)
 check('déformation : en cache lourd', Store.getHeavy(someLive.id).deform == '5,7,3|4:0.2:0:-0.1')
 R.advance(31000)
 local before = R.db.transactions
-R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'damage',
+R.clientSends(1, 'bluff-persist:server:snapshot', e.netId, 'damage',
     { props = { plate = e.plate, model = e.model, color1 = 9 }, deform = '5,7,3|4:0.2:0:-0.1' })
 R.advance(600)
 check('déformation identique : rien à écrire', (someLive.dirty & Store.D.DEFORM) == 0)
-R.clientSends(1, 'qbx_persistence:server:snapshot', e.netId, 'damage',
+R.clientSends(1, 'bluff-persist:server:snapshot', e.netId, 'damage',
     { props = { plate = e.plate, model = e.model, color1 = 9 }, deform = false })
 R.advance(600)
 check('réparation : déformation supprimée', (someLive.dirty & Store.D.DEFORM) ~= 0 and (someLive.flags & Store.F.DEFORMED) == 0

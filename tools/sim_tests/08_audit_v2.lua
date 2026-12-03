@@ -89,7 +89,7 @@ local se = R.entities[sea.entity]
 R.movePlayer(1, sea.x + 2.0, sea.y)
 R.advance(3000)
 se.z = -3.0
-R.clientSends(1, 'qbx_persistence:server:snapshot', se.netId, 'damage',
+R.clientSends(1, 'bluff-persist:server:snapshot', se.netId, 'damage',
     { props = { plate = se.plate, model = se.model, color1 = 11 }, extra = { submerged = 1.0 } })
 R.advance(1000)
 R.movePlayer(1, sea.x + 3000.0, sea.y) -- le joueur s'éloigne : despawn
@@ -124,7 +124,7 @@ for _, rec in pairs(Store.records) do
     if rec.spawnState == 'live' and rec.applied and sentN < 6 and U.dist2(rec.x, rec.y, 0.0, 0.0) < 40.0 * 40.0 then
         local en = R.entities[rec.entity]
         en.driver = R.players[1].ped
-        R.clientSends(1, 'qbx_persistence:server:snapshot', en.netId, 'exit',
+        R.clientSends(1, 'bluff-persist:server:snapshot', en.netId, 'exit',
             { props = { plate = en.plate, model = en.model, color1 = 40 + sentN } })
         sentN = sentN + 1
     end
@@ -162,7 +162,7 @@ local function rv(depth)
 end
 local netIds = {}
 for _, rec in pairs(Store.records) do if rec.netId then netIds[#netIds + 1] = rec.netId end end
-local evNames = { 'qbx_persistence:server:snapshot', 'qbx_persistence:server:applied', 'qbx_persistence:server:candidate' }
+local evNames = { 'bluff-persist:server:snapshot', 'bluff-persist:server:applied', 'bluff-persist:server:candidate' }
 for _, src in ipairs({ 1, 2, 3 }) do if not R.players[src] then R.addPlayer(src, 0.0, 0.0) end end
 -- rate limits levés : chaque envoi atteint réellement la validation
 local savedLimits = config.Security.rateLimits

@@ -183,6 +183,7 @@ function GetVehicleNumberPlateText(h) return R.entities[h] and R.entities[h].pla
 function SetVehicleNumberPlateText(h, p) R.entities[h].plate = p end
 function GetVehicleDoorLockStatus(h) return R.entities[h] and R.entities[h].lock or 0 end
 function SetVehicleDoorsLocked(h, s) R.entities[h].lock = s end
+function GetIsVehicleEngineRunning(h) return R.entities[h] and R.entities[h].engine == true or false end
 function FreezeEntityPosition(h, f) if R.entities[h] then R.entities[h].frozen = f end end
 function SetEntityOrphanMode(h, m) if R.entities[h] then R.entities[h].orphan = m end end
 function GetPedInVehicleSeat(h, seat) local e = R.entities[h] return e and e.driver or 0 end
@@ -245,7 +246,7 @@ end
 -------------------------------------------------------------------------------
 function IsDuplicityVersion() return true end
 function GetInvokingResource() return 'sim' end
-function GetCurrentResourceName() return 'qbx_persistence' end
+function GetCurrentResourceName() return 'bluff-persist' end
 function GetConvar(_, default) return default end
 function LoadResourceFile(_, path)
     local f = io.open(path, 'r')
@@ -284,7 +285,17 @@ exports = setmetatable({}, {
         end })
     end,
 })
-R.exports = {}
+R.exports = {
+    -- qbx_vehiclekeys : l'état des portières vit dans le statebag `doorslockstate`
+    qbx_vehiclekeys = {
+        SetLockState = function(h, state)
+            local e = R.entities[h]
+            if not e then return end
+            e.state = e.state or {}
+            e.state.doorslockstate = state == 'lock' and 2 or 1
+        end,
+    },
+}
 
 -------------------------------------------------------------------------------
 -- ox_lib / oxmysql

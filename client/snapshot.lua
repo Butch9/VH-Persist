@@ -36,7 +36,7 @@ function Snapshot.send(vehicle, reason, reqId)
     if not Snapshot.isPersistent(vehicle) or not NetworkGetEntityIsNetworked(vehicle) then return false end
     local payload = Snapshot.build(vehicle)
     if not payload then return false end
-    TriggerServerEvent('qbx_persistence:server:snapshot', VehToNet(vehicle), reason, payload, reqId)
+    TriggerServerEvent('bluff-persist:server:snapshot', VehToNet(vehicle), reason, payload, reqId)
     return true
 end
 

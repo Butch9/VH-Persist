@@ -4,6 +4,46 @@ Format : une section par version (voir `version` dans `fxmanifest.lua`).
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure = changement incompatible
 (config, base, exports), mineure = fonctionnalité, correctif = bug.
 
+## 3.0.0 — 2026-12-03
+
+Version majeure : la ressource est renommée (changement incompatible pour les ressources qui
+appellent ses exports ou ses events, et pour les ACE / convars du `server.cfg`).
+
+### Modifié (incompatible)
+Renommage `qbx_persistence` → `bluff-persist` (convention `bluff-<nom>` du serveur BluffRP) :
+
+| Élément | Avant | Après |
+|---|---|---|
+| Dossier / `name` du `fxmanifest.lua` | `qbx_persistence` | `bluff-persist` |
+| Exports | `exports.qbx_persistence:IsPersistent(v)` | `exports['bluff-persist']:IsPersistent(v)` |
+| Events réseau et callbacks | `qbx_persistence:server:*`, `qbx_persistence:client:*` | `bluff-persist:server:*`, `bluff-persist:client:*` |
+| ACE staff | `qbx_persistence.staff` | `bluff-persist.staff` |
+| Convar du webhook | `qbx_persistence_webhook` | `bluff_persist_webhook` |
+| Préfixe des logs console | `[qbx_persistence]` | `[bluff-persist]` |
+
+Le `-` impose la forme `exports['bluff-persist']` (`exports.bluff-persist` serait lu comme une soustraction).
+Inchangé : tables SQL `persist_*` et migrations, statebags `persistentId`, `qbxp:ready`, `qbxp:inv`.
+Une base remplie par `qbx_persistence` est reprise telle quelle.
+
+Migration d'un serveur : remplacer le dossier, `ensure qbx_persistence` → `ensure bluff-persist`,
+renommer l'ACE et la convar du webhook s'ils sont posés. Ne jamais faire tourner les deux en même
+temps (mêmes tables : véhicules en double).
+
+### Corrigé (constatés en jeu sur le serveur de test)
+- Véhicule laissé **ouvert** retrouvé **fermé** au retour : l'entité recréée n'avait pas le statebag
+  `doorslockstate` de qbx_vehiclekeys, qui la prenait pour un véhicule de PNJ et tirait son verrou au
+  sort à la première approche (`spawnLockedIfParked`, 75 %). Le spawner pose désormais ce statebag
+  (export `SetLockState`) avec l'état enregistré ; idem pour `/padmin` (verrou) et `/pspawn`.
+  L'état enregistré est lu dans ce statebag (source de vérité de qbx_vehiclekeys), le natif
+  `GetVehicleDoorLockStatus` restant le repli. Nouvelles fonctions de l'adaptateur clés :
+  `setLocked(entity, locked)` et `isLocked(entity)`.
+- Moteur laissé **allumé** retrouvé **éteint** après être sorti de la zone puis revenu :
+  `Save.restoreEngineState` passe à **true** par défaut, et l'état du moteur est aussi relu côté
+  serveur (`GetIsVehicleEngineRunning`) à chaque lecture d'état (despawn, arrêt) : un moteur
+  laissé tournant sans conducteur est donc enregistré même sans snapshot client.
+  Rappel : avec `getKeysWhenEngineIsRunning = true` (qbx_vehiclekeys), un joueur qui monte au volant
+  d'un véhicule dont le moteur tourne en reçoit les clés.
+
 ## 2.2.2 — 2026-12-02
 
 Constatés au premier test en jeu sur le serveur de test.

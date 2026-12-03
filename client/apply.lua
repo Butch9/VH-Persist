@@ -81,7 +81,7 @@ function Apply.validatePosition(vehicle)
     return nil
 end
 
-RegisterNetEvent('qbx_persistence:client:apply', function(netId, token, propsJson, deform, flags)
+RegisterNetEvent('bluff-persist:client:apply', function(netId, token, propsJson, deform, flags)
     local vehicle = waitEntity(netId, 3000)
     if not vehicle or NetworkGetEntityOwner(vehicle) ~= cache.playerId then return end
 
@@ -126,7 +126,7 @@ RegisterNetEvent('qbx_persistence:client:apply', function(netId, token, propsJso
         end)
     end
     U.debug('apply netId=%s ok', netId)
-    TriggerServerEvent('qbx_persistence:server:applied', netId, token, correction)
+    TriggerServerEvent('bluff-persist:server:applied', netId, token, correction)
 end)
 
 -- Invincibilité : appliquée localement par chaque client qui a l'entité.

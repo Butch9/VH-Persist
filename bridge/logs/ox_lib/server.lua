@@ -32,7 +32,7 @@ function M.log(src, event, message)
     message = U.cleanText(message, 500)
     lib.logger(src or 0, event, message)
     if config.Logs.console then
-        print(('^5[qbx_persistence]^7 [%s] %s : %s'):format(event, playerLabel(src), message))
+        print(('^5[bluff-persist]^7 [%s] %s : %s'):format(event, playerLabel(src), message))
     end
     if webhook ~= '' then
         if #queue - head + 1 >= MAX_QUEUE then
@@ -61,7 +61,7 @@ if webhook ~= '' then
         if #content > 1900 then content = content:sub(1, 1900) .. '…' end
         -- allowed_mentions écrit à la main : un tableau vide doit partir en [] (jamais en {})
         -- → aucun @everyone / @here / rôle ne peut pinger
-        local body = json.encode({ username = 'qbx_persistence', content = content })
+        local body = json.encode({ username = 'bluff-persist', content = content })
         body = body:sub(1, -2) .. ',"allowed_mentions":{"parse":[]}}'
         PerformHttpRequest(webhook, function() end, 'POST', body, { ['Content-Type'] = 'application/json' })
     end)

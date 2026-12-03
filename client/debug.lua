@@ -79,14 +79,14 @@ local function loop()
     end
 end
 
-RegisterNetEvent('qbx_persistence:client:debugToggle', function(on)
+RegisterNetEvent('bluff-persist:client:debugToggle', function(on)
     enabled = on == true
     data = nil
-    lib.notify({ title = 'qbx_persistence', description = enabled and L('debug_on') or L('debug_off'), type = 'inform' })
+    lib.notify({ title = 'bluff-persist', description = enabled and L('debug_on') or L('debug_off'), type = 'inform' })
     if enabled then CreateThread(loop) end
 end)
 
-RegisterNetEvent('qbx_persistence:client:debugData', function(payload)
+RegisterNetEvent('bluff-persist:client:debugData', function(payload)
     if enabled and type(payload) == 'table' then data = payload end
 end)
 

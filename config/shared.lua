@@ -1,5 +1,5 @@
 --[[
-    qbx_persistence — configuration PARTAGÉE (serveur + client)
+    bluff-persist — configuration PARTAGÉE (serveur + client)
     ============================================================
     Ce fichier est envoyé aux clients : uniquement ce dont le client a besoin,
     aucun seuil de sécurité ni secret. Le reste est dans config/server.lua.
@@ -47,7 +47,7 @@ return {
         -- Rendre persistant automatiquement un véhicule possédé (player_vehicles,
         -- état « sorti ») quand son conducteur en descend.
         autoPersistOwned  = true,
-        restoreEngineState = false, -- rallumer le moteur au respawn s'il tournait
+        restoreEngineState = true,  -- rallumer le moteur au respawn s'il tournait
         -- Déclencheurs côté client
         engineCheckInterval = 1000, -- vérif « moteur coupé », UNIQUEMENT en conduisant un véhicule persistant
         damageDebounce      = 2500, -- regroupe les dégâts successifs en un seul snapshot
