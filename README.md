@@ -320,6 +320,7 @@ Arrêts : onResourceStop, restart planifié txAdmin (T-60 s), arrêt txAdmin →
 | Ressource | À la racine du dépôt | validé en phase 1 |
 | Trafic PNJ | Jamais persistant automatiquement ; plaques non suivies par l'anti-doublon (types de population 1–5) | un véhicule du trafic n'est jamais un véhicule de garage ; évite des centaines de lectures par minute |
 | Shells / intérieurs | Exclus de la persistance (buckets + zones) ; le garage du shell est géré par le script de logement comme un garage classique | un shell n'existe que quand quelqu'un est dedans et son sol n'est pas vu comme le sol de la map : y persister des véhicules les ferait tomber ou les déplacerait |
+| Chunks / streaming | Grille et suivi des joueurs **propres à la ressource**, sans dépendance à `bluff-chunks` | analysé le 2026-12-07 : `bluff-chunks` fait apparaître chez chaque client des éléments fixes non réseau (MLO, PNJ, props), alors qu'un véhicule persisté est une entité réseau unique qui se déplace ; il n'expose aucun export de position ou de proximité des joueurs ; ses cases (200×200×50 m en 3D) ne correspondent pas aux nôtres (350 m à plat) ; un appel d'export entre ressources coûte plus cher que lire la position directement, et un redémarrage de `bluff-chunks` casserait la persistance. Le seul doublon réel (lecture des positions joueurs, ≈ 64 lectures / 1,5 s) est négligeable |
 
 ---
 
